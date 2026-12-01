@@ -13,14 +13,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -54,7 +54,15 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/roadbook-4x4.apk"
 
-      - uses: actions/upload-artifact@v4
+      - name: Controllo APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging roadbook-4x4.apk | grep -E "^package|sdkVersion|uses-permission|application-label:"
+          "$BT/apksigner" verify --print-certs roadbook-4x4.apk | grep -E "Signer #1 certificate DN|SHA-256"
+          unzip -l roadbook-4x4.apk | grep -E "assets/public/(index.html|lib/)" | head
+          ls -la roadbook-4x4.apk
+
+      - uses: actions/upload-artifact@v5
         with:
           name: roadbook-4x4-apk
           path: roadbook-4x4.apk
