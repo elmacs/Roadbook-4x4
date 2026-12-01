@@ -1,0 +1,77 @@
+name: APK Android
+
+on:
+  push:
+    branches: [main, android]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: SDK Android
+        run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+
+      - name: Dipendenze e sincronizzazione Capacitor
+        run: |
+          npm ci
+          npm run sync
+
+      - name: Keystore di firma
+        env:
+          KS: ${{ secrets.RB_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/roadbook.jks"
+            echo "RB_KEYSTORE_FILE=$RUNNER_TEMP/roadbook.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret RB_KEYSTORE_BASE64 assente: APK firmato con una chiave temporanea, per aggiornarlo andrà disinstallata la versione precedente."
+          fi
+
+      - name: Compilazione APK
+        working-directory: android
+        env:
+          RB_KEYSTORE_PASSWORD: ${{ secrets.RB_KEYSTORE_PASSWORD }}
+          RB_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/roadbook-4x4.apk"
+
+      - name: Controllo APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging roadbook-4x4.apk | grep -E "^package|sdkVersion|uses-permission|application-label:"
+          "$BT/apksigner" verify --print-certs roadbook-4x4.apk | grep -E "Signer #1 certificate DN|SHA-256"
+          unzip -l roadbook-4x4.apk | grep -E "assets/public/(index.html|lib/)" | head
+          ls -la roadbook-4x4.apk
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: roadbook-4x4-apk
+          path: roadbook-4x4.apk
+
+      - name: Pubblica come release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Roadbook 4x4 v1.0.${{ github.run_number }}
+          files: roadbook-4x4.apk
+          make_latest: true

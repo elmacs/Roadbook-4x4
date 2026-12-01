@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Roadbook 4x4</string>
+    <string name="title_activity_main">Roadbook 4x4</string>
+    <string name="package_name">it.elmacs.roadbook4x4</string>
+    <string name="custom_url_scheme">it.elmacs.roadbook4x4</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Trip GPS</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_trip</string>
+    <string name="capacitor_background_geolocation_notification_color">#D4FF3A</string>
+</resources>
