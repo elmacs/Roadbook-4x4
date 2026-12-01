@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona notifica (bianca su trasparente): tulipano con svolta a destra -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,22a2,2 0 1,1 0.01,0zM11,20V12.2L16.1,8.1L14.6,6.6H20V12L18.4,10.4L13,14.7V20z"/>
+</vector>
