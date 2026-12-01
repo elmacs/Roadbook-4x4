@@ -456,15 +456,15 @@ function placeNotes(p,list){
 // ---------- estrazione con LLM vision ----------
 const PROMPT=`Sei un lettore di roadbook per fuoristrada/rally. La pagina contiene caselle ("vignette"). Due formati comuni:
 A) stile rally: righe a tutta larghezza con colonne distanza | tulipano | note, spesso con km progressivi e parziali;
-B) semplice: griglia di vignette (es. 3 per riga), ognuna con un piccolo riquadro col numero (es. "061"), una distanza (es. "km. 1,800"), il disegno della manovra e a volte testo o cartelli con nomi di località.
+B) semplice: griglia di vignette (es. 3 per riga), ognuna con un piccolo riquadro col numero (un numero a tre cifre), una distanza preceduta da "km.", il disegno della manovra e a volte testo o cartelli con nomi di località.
 Nel formato B la distanza nella vignetta è quasi sempre il PARZIALE dalla vignetta precedente: mettila in "partial" e lascia "km" a null. Usa "km" solo per distanze progressive che crescono da una casella all'altra.
 Alcune vignette non hanno numero (n = null) e alcune contengono solo testo senza distanza (partial = null): includile comunque, al loro posto.
 Per ogni casella: n, km, partial, cap (gradi, se indicato), text = breve descrizione in italiano della manovra disegnata (freccia: dritto, destra, sinistra, tornante, al bivio, precedenza, stop) più testo e nomi dei cartelli presenti (es. 'DX al bivio, dare precedenza', 'Dritto, cartello IERONIZA'), danger 0-3 (simboli ! !! !!!, scritte ADAGIO/PERICOLO = almeno 1), box.
-Se a piè di pagina c'è un numero isolato con la somma delle distanze della pagina (es. "12,980"), restituiscilo in "page_total".
+Se a piè di pagina (in basso, di solito a sinistra) c'è un numero isolato con la somma delle distanze della pagina, trascrivi esattamente quel numero in "page_total"; se non c'è o non riesci a leggerlo, metti null. Non calcolarlo tu e non ricopiare numeri da queste istruzioni.
 Rispondi SOLO con JSON valido, senza testo prima o dopo:
 {"layout":"righe" o "griglia","page_total":numero o null,"rows":[{"n":numero o null,"km":numero o null,"partial":numero o null,"cap":intero o null,"text":"...","danger":0-3,"box":{"top":0-1000,"left":0-1000,"bottom":0-1000,"right":0-1000}}]}
 "box" è il riquadro dell'intera casella misurato sulla foto, in coordinate normalizzate 0-1000 (top/bottom in verticale dall'alto, left/right in orizzontale da sinistra). Non dividere la pagina in parti uguali: segui i bordi reali delle caselle.
-Ordine: per la griglia leggi riga per riga da sinistra a destra, dall'alto in basso (segue di solito la numerazione); per il formato rally con più colonne di righe, prima tutta la colonna di sinistra. Converti la virgola decimale in punto (1,800 -> 1.8). Non inventare caselle, non unire caselle diverse e non includere caselle vuote; ignora intestazioni, avvertenze e numero di pagina.`;
+Ordine: per la griglia leggi riga per riga da sinistra a destra, dall'alto in basso (segue di solito la numerazione); per il formato rally con più colonne di righe, prima tutta la colonna di sinistra. Converti la virgola decimale in punto (es. 2,450 -> 2.45). Non inventare caselle, non unire caselle diverse e non includere caselle vuote; ignora intestazioni, avvertenze e numero di pagina.`;
 function parseJSON(t){
  t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'');
  const a=t.indexOf('{'),b=t.lastIndexOf('}');
@@ -490,7 +490,7 @@ async function applyRows(p,rows,total,iw,ih,yx){
   if(ns.length>=list.length*.6&&new Set(ns).size===ns.length){let ln=-1e9;list=list.map((x,i)=>{const k=x.n??ln+.5;if(x.n!=null)ln=x.n;else ln=k;return[x,k,i]}).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(a=>a[0])}
   placeNotes(p,list);fillKm(ed.notes);
   const sum=list.reduce((t,x)=>t+(x.partial||0),0);
-  p.status='estratta';p.err=list.length+' caselle'+(total!=null?(Math.abs(sum-total)<.006?' · somma '+fmt(sum,3)+' ✓':' · ⚠ somma '+fmt(sum,3)+' ≠ '+fmt(total,3)):'');return list.length;
+  p.status='estratta';p.err=list.length+' caselle'+(total!=null?(Math.abs(sum-total)<.006?' · somma '+fmt(sum,3)+' ✓':' · ⚠ somma parziali '+fmt(sum,3)+', totale letto '+fmt(total,3)+': verifica'):'');return list.length;
 }
 async function importJson(p){
  const d=$('#jdlg'),t=$('#jTxt');t.value='';$('#jErr').textContent='';d.showModal();
