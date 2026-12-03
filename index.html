@@ -646,11 +646,14 @@ async function extractByCells(p,gen){
   const fixD=r=>{const v=num(r);if(v==null)return null;return(!/[.,]/.test(String(r))&&Math.abs(v)>=100)?v/1000:v};
   let partial=fixD(o.partial),km=fixD(o.km);
   if(partial==null&&km!=null){partial=km;km=null}else if(partial!=null&&km!=null&&km<=partial+1e-9)km=null;
-  // distanza scambiata per numero di casella (es. "n":2660 nella vignetta senza numero)
-  if(partial==null&&km==null&&o.n!=null&&(num(o.n)>=1000||/[.,]/.test(String(o.n)))){partial=fixD(o.n);o.n=null}const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
+  // numeri di casella hanno 2-3 cifre: "n":2660 era la distanza 2,660
+  if(o.n!=null&&(num(o.n)>=1000||/[.,]/.test(String(o.n)))){if(partial==null&&km==null)partial=fixD(o.n);o.n=null}const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
   if(partial==null&&km==null){const m=text.match(/km\.?\s*(\d+[.,]\d+)/i);if(m)partial=num(m[1])}
-  const n=num(o.n);if(n==null&&partial==null&&km==null&&text.length<25)continue; // solo un cartello o rumore
-  list.push({n,km,partial,cap:num(o.cap),text,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:imgs[i]});
+  // testo: recupera da "cap" se finito lì, toglie l'etichetta "km." e la distanza già letta
+  let tx=text;if((!tx||/^km\.?$/i.test(tx.trim()))&&o.cap!=null&&num(o.cap)==null&&String(o.cap).trim().length>2)tx=String(o.cap);
+  tx=tx.replace(/\bkm\.?\s*\d+[.,]\d+/gi,' ').replace(/\bkm\.(?=\s|$)/gi,' ').replace(/\s{2,}/g,' ').replace(/^[\s,;:.\-]+|[\s,;:\-]+$/g,'').trim().slice(0,300);
+  const n=num(o.n);if(n==null&&partial==null&&km==null&&tx.length<25)continue; // solo un cartello o rumore
+  list.push({n,km,partial,cap:num(o.cap),text:tx,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:imgs[i]});
  }
  let total=null;
  if(1-gb.rows[gb.rows.length-1][3]>.02){try{const [foot]=await cropAll(p.blob,[[0,gb.rows[gb.rows.length-1][3],.6,1]],g.angle);const tt=await gen(await blobToDataUrl(foot),TOTAL_PROMPT,'Leggi il totale.');raw.push('totale: '+String(tt).trim());const o=parseOne(tt);const v=num(o?.total);if(v!=null&&v>0&&v<1000&&String(o.total).match(/[.,]\d/))total=v}catch(e){}}
