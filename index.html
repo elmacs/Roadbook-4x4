@@ -421,7 +421,7 @@ $('#edNotes').addEventListener('change',e=>{const f=e.target.dataset.f;if(!f)ret
 $('#edNotes').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.ne').dataset.i,a=b.dataset.a,n=ed.notes;
  if(a==='nx')n.splice(i,1);else if(a==='nu'&&i>0)[n[i-1],n[i]]=[n[i],n[i-1]];else if(a==='nd'&&i<n.length-1)[n[i+1],n[i]]=[n[i],n[i+1]];else return;renderEdNotes();saveEd()});
 $('#edAdd').onclick=()=>{const l=ed.notes[ed.notes.length-1];ed.notes.push({id:uid(),page:null,n:l&&l.n!=null?+l.n+1:ed.notes.length+1,km:null,partial:null,cap:null,text:'',danger:0,img:null});renderEdNotes();saveEd();const ne=$('#edNotes').lastElementChild;ne?.scrollIntoView({block:'center'})};
-function fillKm(ns){let prev=null;ns.forEach((x,i)=>{if(x.km==null&&x.partial!=null&&(prev!=null||i===0))x.km=+((prev??0)+x.partial).toFixed(2);else if(x.km==null&&x.partial==null&&prev!=null&&x.text)x.km=prev;if(x.km!=null&&x.partial==null&&prev!=null)x.partial=+(x.km-prev).toFixed(2);if(x.km!=null)prev=x.km})}
+function fillKm(ns){let prev=null;ns.forEach((x,i)=>{if(x.km==null&&x.partial!=null&&(prev!=null||i===0))x.km=+((prev??0)+x.partial).toFixed(3);else if(x.km==null&&x.partial==null&&prev!=null&&x.text)x.km=prev;if(x.km!=null&&x.partial==null&&prev!=null)x.partial=+(x.km-prev).toFixed(3);if(x.km!=null)prev=x.km})}
 $('#edPart').onclick=()=>{fillKm(ed.notes);renderEdNotes();saveEd();toast('Km e parziali completati')};
 $('#edSort').onclick=()=>{ed.notes.sort((a,b)=>(a.km??1e9)-(b.km??1e9));renderEdNotes();saveEd()};
 async function addFiles(files){
@@ -615,8 +615,9 @@ const CELL_PROMPT=`Leggi UNA sola casella (vignetta) di un roadbook per fuoristr
 Rispondi SOLO con JSON su una riga, senza altro testo:
 {"n":numero o null,"partial":numero o null,"km":numero o null,"cap":intero o null,"text":"...","danger":0-3}
 - n: il numero stampato nel riquadrino in alto a sinistra, senza zeri iniziali (es. 061 -> 61); null se manca.
-- partial: la distanza scritta vicino a "km." (es. 0,752 -> 0.752). Se ci sono due distanze, la minore è partial e la maggiore è km.
-- text: breve descrizione in italiano della manovra indicata dalla freccia (dritto, destra, sinistra, al bivio, rotonda, tornante, precedenza, stop) più le scritte e i nomi sui cartelli presenti.
+- partial: la distanza scritta vicino a "km.". La virgola è il separatore decimale: 0,752 -> 0.752 e 1,792 -> 1.792 (mai 1792).
+- km: null, a meno che nella casella ci siano DUE distanze diverse: allora la minore è partial e la maggiore è km.
+- text: massimo 10 parole in italiano: la manovra indicata dalla freccia (dritto, DX, SX, al bivio, rotonda con uscita, tornante, precedenza, stop) e i nomi sui cartelli. Niente frasi come "procedi per".
 - danger: quanti punti esclamativi (!) ci sono; 1 anche per scritte ADAGIO o PERICOLO; altrimenti 0.
 Se la casella è vuota rispondi {"vuota":true}.`;
 const TOTAL_PROMPT=`Questa è la parte bassa di una pagina di roadbook. Se c'è un numero con i decimali (il totale in km della pagina, es. 12,980), rispondi SOLO {"total":12.98}. Se non c'è, rispondi {"total":null}. Ignora il numero di pagina.`;
@@ -641,7 +642,10 @@ async function extractByCells(p,gen){
   let txt=null;for(let t=0;t<2&&txt==null;t++){try{txt=await gen(await blobToDataUrl(imgs[i]),CELL_PROMPT,'Leggi questa casella.')}catch(e){if(t)throw e;await sleep(1500)}}
   raw.push('#'+(i+1)+' '+String(txt).trim());
   const o=parseOne(txt);if(!o||o.vuota)continue;
-  let partial=num(o.partial),km=num(o.km);const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
+  // virgola decimale persa (1792 -> 1.792): un parziale intero >= 100 km in una vignetta non esiste
+  const fixD=r=>{const v=num(r);if(v==null)return null;return(!/[.,]/.test(String(r))&&Math.abs(v)>=100)?v/1000:v};
+  let partial=fixD(o.partial),km=fixD(o.km);
+  if(partial==null&&km!=null){partial=km;km=null}else if(partial!=null&&km!=null&&km<=partial+1e-9)km=null;const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
   if(partial==null&&km==null){const m=text.match(/km\.?\s*(\d+[.,]\d+)/i);if(m)partial=num(m[1])}
   const n=num(o.n);if(n==null&&partial==null&&km==null&&text.length<25)continue; // solo un cartello o rumore
   list.push({n,km,partial,cap:num(o.cap),text,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:imgs[i]});
