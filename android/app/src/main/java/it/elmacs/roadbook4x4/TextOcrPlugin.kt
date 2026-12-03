@@ -33,6 +33,16 @@ class TextOcrPlugin : Plugin() {
                     o.put("text", l.text)
                     o.put("x0", bb.left); o.put("y0", bb.top); o.put("x1", bb.right); o.put("y1", bb.bottom)
                     o.put("conf", l.confidence.toDouble())
+                    // parole singole: righe unite tra vignette vicine vengono separate lato app
+                    val words = JSArray()
+                    for (w in l.elements) {
+                        val wb = w.boundingBox ?: continue
+                        val wo = JSObject()
+                        wo.put("text", w.text)
+                        wo.put("x0", wb.left); wo.put("y0", wb.top); wo.put("x1", wb.right); wo.put("y1", wb.bottom)
+                        words.put(wo)
+                    }
+                    o.put("words", words)
                     lines.put(o)
                 }
                 val res = JSObject()

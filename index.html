@@ -111,6 +111,12 @@ dialog h3{margin:0 0 10px;font-size:20px}
 #toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,40px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;display:flex;gap:10px;align-items:center;max-width:92vw;transition:.2s;z-index:9}
 #toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 #toast button{min-height:36px;background:var(--bg);color:var(--ink)}
+#viewer{position:fixed;inset:0;z-index:40;background:#000;overflow:hidden;touch-action:none;display:none}
+#viewer.on{display:block}
+#viewer img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#viewer .vx{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));background:rgba(20,20,20,.7);color:#fff;border-color:rgba(255,255,255,.35);font-size:22px}
+#viewer .vh{position:absolute;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));text-align:center;color:rgba(255,255,255,.8);font-size:14px;pointer-events:none;transition:opacity .4s}
+.pg img,.ne img,.list li.cur img{cursor:zoom-in}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -159,7 +165,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
   <label>Nome<input id="edName"></label>
   <h2>Pagine</h2>
   <div class="row">
-   <div style="flex:1"><input id="edCam" type="file" accept="image/*" capture="environment" hidden><button class="pri" type="button" style="width:100%" onclick="this.previousElementSibling.click()">Scatta foto</button></div>
+   <div style="flex:1"><input id="edCam" type="file" accept="image/*" capture="environment" hidden><button class="pri" type="button" style="width:100%" id="bCam">Scatta foto</button></div>
    <div style="flex:1"><input id="edFile" type="file" accept="image/*,application/pdf" multiple hidden><button type="button" style="width:100%" onclick="this.previousElementSibling.click()">Carica immagini/PDF</button></div>
   </div>
   <p class="hint">Fotografa ogni foglio dall'alto, piatto e ben illuminato. "Estrai" usa il modello vision configurato; "JSON" importa la risposta copiata dall'app Gemini; "Dividi" taglia la pagina in una griglia di caselle uguali (righe × colonne) da completare a mano.</p>
@@ -223,6 +229,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
  <button data-m="set">Impostazioni</button>
  <button data-m="close">Chiudi</button>
 </div></dialog>
+<div id="viewer" role="dialog" aria-label="Immagine a schermo intero"><img id="vImg" alt=""><button class="vx" id="vClose" aria-label="Chiudi">✕</button><div class="vh" id="vHint">Due dita o doppio tocco per ingrandire · trascina per spostare</div></div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -239,7 +246,7 @@ const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const APPVER='__APP_VERSION__';
 const plug=n=>{if(!NATIVE)return null;try{if(Capacitor.isPluginAvailable&&!Capacitor.isPluginAvailable(n))return null;return Capacitor.registerPlugin?Capacitor.registerPlugin(n):(Capacitor.Plugins&&Capacitor.Plugins[n])||null}catch(e){return null}};
-const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr');
+const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
 const blobUrls=new WeakMap();
@@ -276,7 +283,34 @@ function ask(title,val,opt={}){return new Promise(res=>{const d=$('#dlg'),i=$('#
 function show(v,pop){$$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
  if(!pop){try{if(v!=='nav'&&!history.state?.rb)history.pushState({rb:1},'');else if(v==='nav'&&history.state?.rb)history.back()}catch(e){}}if(v==='nav'){renderList();render();scrollCur(false)}}
 $$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
-addEventListener('popstate',()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return}if(!$('#v-nav').classList.contains('on'))show('nav',true)});
+// ---------- visualizzatore a schermo intero: zoom e spostamento ----------
+const VW={k:1,fit:1,x:0,y:0,iw:1,ih:1,p:new Map(),pinch:null,tap:0,ignorePop:false};
+function vwDraw(){const vw=innerWidth,vh=innerHeight,w=VW.iw*VW.k,h=VW.ih*VW.k;
+ VW.x=w<=vw?(vw-w)/2:Math.min(0,Math.max(vw-w,VW.x));VW.y=h<=vh?(vh-h)/2:Math.min(0,Math.max(vh-h,VW.y));
+ $('#vImg').style.transform='translate('+VW.x+'px,'+VW.y+'px) scale('+VW.k+')'}
+function vwZoom(cx,cy,k){k=Math.max(VW.fit,Math.min(VW.fit*10,k));VW.x=cx-(cx-VW.x)*k/VW.k;VW.y=cy-(cy-VW.y)*k/VW.k;VW.k=k;vwDraw()}
+function openViewer(blob){if(!blob)return;const im=$('#vImg');
+ im.onload=()=>{VW.iw=im.naturalWidth;VW.ih=im.naturalHeight;VW.fit=VW.k=Math.min(innerWidth/VW.iw,innerHeight/VW.ih);VW.x=VW.y=0;vwDraw()};
+ im.src=urlOf(blob);$('#viewer').classList.add('on');const h=$('#vHint');h.style.opacity=1;setTimeout(()=>h.style.opacity=0,2500);
+ try{history.pushState({rbv:1},'')}catch(e){}}
+function closeViewer(fromPop){const v=$('#viewer');if(!v.classList.contains('on'))return;v.classList.remove('on');VW.p.clear();VW.pinch=null;
+ if(!fromPop&&history.state?.rbv){VW.ignorePop=true;history.back()}}
+{const v=$('#viewer');
+ v.addEventListener('pointerdown',e=>{if(e.target.closest('#vClose'))return;try{v.setPointerCapture(e.pointerId)}catch(_){}
+  VW.p.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(VW.p.size===2){const[a,b]=[...VW.p.values()];VW.pinch={d:Math.hypot(a.x-b.x,a.y-b.y),cx:(a.x+b.x)/2,cy:(a.y+b.y)/2}}
+  else if(VW.p.size===1){const t=Date.now();if(t-VW.tap<300){VW.tap=0;VW.k>VW.fit*1.2?vwZoom(e.clientX,e.clientY,VW.fit):vwZoom(e.clientX,e.clientY,VW.fit*3)}else VW.tap=t}});
+ v.addEventListener('pointermove',e=>{const q=VW.p.get(e.pointerId);if(!q)return;
+  if(VW.p.size>=2&&VW.pinch){q.x=e.clientX;q.y=e.clientY;const[a,b]=[...VW.p.values()],d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
+   VW.x+=cx-VW.pinch.cx;VW.y+=cy-VW.pinch.cy;vwZoom(cx,cy,VW.k*d/Math.max(1,VW.pinch.d));VW.pinch={d,cx,cy}}
+  else if(VW.p.size===1){VW.x+=e.clientX-q.x;VW.y+=e.clientY-q.y;q.x=e.clientX;q.y=e.clientY;vwDraw()}});
+ const up=e=>{VW.p.delete(e.pointerId);if(VW.p.size<2)VW.pinch=null};
+ v.addEventListener('pointerup',up);v.addEventListener('pointercancel',up);
+ v.addEventListener('wheel',e=>{e.preventDefault();vwZoom(e.clientX,e.clientY,VW.k*(e.deltaY<0?1.2:1/1.2))},{passive:false});
+ $('#vClose').onclick=()=>closeViewer();
+ addEventListener('resize',()=>{if(v.classList.contains('on')){const r=VW.k/VW.fit;VW.fit=Math.min(innerWidth/VW.iw,innerHeight/VW.ih);VW.k=VW.fit*r;vwDraw()}});
+ addEventListener('keydown',e=>{if(v.classList.contains('on')&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeViewer()}},true)}
+addEventListener('popstate',()=>{if(VW.ignorePop){VW.ignorePop=false;return}if($('#viewer').classList.contains('on')){closeViewer(true);return}const d=document.querySelector('dialog[open]');if(d){d.close();return}if(!$('#v-nav').classList.contains('on'))show('nav',true)});
 function applyTheme(){document.documentElement.dataset.theme=st.theme==='day'?'day':'';$('meta[name=theme-color]').content=st.theme==='day'?'#ffffff':'#0e1311';$('#mTheme').textContent=st.theme==='day'?'Tema notte':'Tema giorno';$('#mRev').textContent='Conteggio inverso: '+(st.reverse?'sì':'no')}
 
 // ---------- geodesia ----------
@@ -361,10 +395,10 @@ function hold(el,fn){let t1,t2;const stop=()=>{clearTimeout(t1);clearInterval(t2
 hold($('#bMinus'),()=>adj(-.01));hold($('#bPlus'),()=>adj(.01));
 $('#bPrev').onclick=()=>go(-1);$('#bNext').onclick=()=>go(1);$('#bOk').onclick=confirmNote;
 $('#bRun').onclick=()=>running?stopGps():startGps();
-$('#list').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(!li||e.target.closest('button'))return;const i=+li.dataset.i;if(i!==st.idx){st.idx=i;renderList();render();scrollCur();saveSoon()}});
+$('#list').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&e.target.tagName==='IMG'&&+li.dataset.i===st.idx){const x=notes()[st.idx];if(x?.img){openViewer(x.img);return}}if(!li||e.target.closest('button'))return;const i=+li.dataset.i;if(i!==st.idx){st.idx=i;renderList();render();scrollCur();saveSoon()}});
 $('#odo').onclick=async()=>{const v=await ask('Imposta trip (km)',st.odo.toFixed(2),{type:'text',mode:'decimal'});const x=num(v);if(x!=null){st.odo=x;render();saveState()}};
 addEventListener('keydown',e=>{
- if(!$('#v-nav').classList.contains('on')||document.querySelector('dialog[open]')||e.target.closest('input,textarea,select'))return;
+ if(!$('#v-nav').classList.contains('on')||$('#viewer').classList.contains('on')||document.querySelector('dialog[open]')||e.target.closest('input,textarea,select'))return;
  const k=e.key;
  if(KEYS.next.includes(k))go(1);else if(KEYS.prev.includes(k))go(-1);else if(KEYS.ok.includes(k))confirmNote();else if(KEYS.plus.includes(k))adj(.01);else if(KEYS.minus.includes(k))adj(-.01);else return;
  e.preventDefault()});
@@ -418,7 +452,7 @@ $('#edName').onchange=e=>{ed.name=e.target.value.trim()||'Roadbook';saveEd()};
 $('#edBack').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);if(book&&book.id===ed.id)book=ed;openBooks()};
 $('#edUse').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);await useBook(ed.id)};
 $('#edNotes').addEventListener('change',e=>{const f=e.target.dataset.f;if(!f)return;const x=ed.notes[+e.target.closest('.ne').dataset.i];const v=e.target.value;x[f]=f==='text'?v:f==='danger'?+v:num(v);saveEd()});
-$('#edNotes').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.ne').dataset.i,a=b.dataset.a,n=ed.notes;
+$('#edNotes').addEventListener('click',e=>{if(e.target.tagName==='IMG'){const x=ed.notes[+e.target.closest('.ne').dataset.i];if(x?.img)openViewer(x.img);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.ne').dataset.i,a=b.dataset.a,n=ed.notes;
  if(a==='nx')n.splice(i,1);else if(a==='nu'&&i>0)[n[i-1],n[i]]=[n[i],n[i-1]];else if(a==='nd'&&i<n.length-1)[n[i+1],n[i]]=[n[i],n[i+1]];else return;renderEdNotes();saveEd()});
 $('#edAdd').onclick=()=>{const l=ed.notes[ed.notes.length-1];ed.notes.push({id:uid(),page:null,n:l&&l.n!=null?+l.n+1:ed.notes.length+1,km:null,partial:null,cap:null,text:'',danger:0,img:null});renderEdNotes();saveEd();const ne=$('#edNotes').lastElementChild;ne?.scrollIntoView({block:'center'})};
 function fillKm(ns){let prev=null;ns.forEach((x,i)=>{if(x.km==null&&x.partial==null&&prev==null&&i===0){x.km=0;x.partial=0}if(x.km==null&&x.partial!=null)x.km=+((prev??0)+x.partial).toFixed(3);else if(x.km==null&&x.partial==null&&prev!=null&&x.text)x.km=prev;if(x.km!=null&&x.partial==null&&prev!=null)x.partial=+(x.km-prev).toFixed(3);if(x.km!=null)prev=x.km})}
@@ -438,8 +472,15 @@ async function addFiles(files){
 }
 async function scaleBlob(b,max,q){const bmp=await createImageBitmap(b);const s=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close?.();return toBlob(c,'image/jpeg',q)}
 $('#edCam').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+// fotocamera: nell'APK il plugin nativo (il campo file del WebView apriva la galleria)
+$('#bCam').onclick=async()=>{
+ if(!Cam){$('#edCam').click();return}
+ try{const r=await Cam.takePhoto({quality:90,correctOrientation:true});if(!r||!r.webPath)return;
+  const im=new Image();im.src=r.webPath;await im.decode();const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);
+  const b=await toBlob(c,'image/jpeg',.92);await addFiles([new File([b],'foto.jpg',{type:'image/jpeg'})])}
+ catch(e){if(!/cancel|annull/i.test(e.message||''))toast('Fotocamera: '+(e.message||e))}};
 $('#edFile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
-$('#edPages').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
+$('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){const p=ed.pages[+e.target.closest('.pg').dataset.i];if(p)openViewer(p.blob);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
  if(a==='ext')await extractPage(p);
  else if(a==='json')await importJson(p);
  else if(a==='raw'){const d=$('#rdlg');$('#rInfo').textContent=(p.finish?'Motivo di fine: '+p.finish+' · ':'')+(p.raw||'').length+' caratteri';$('#rTxt').value=p.raw||'';d.showModal()}
@@ -632,21 +673,25 @@ function parseOne(t){
  const o={n:g('n'),partial:g('partial'),km:g('km'),cap:g('cap'),text:g('text'),danger:g('danger')};
  return Object.values(o).some(v=>v!=null&&v!==''&&v!=='null')?o:null}
 // numerazione consecutiva nella pagina: corregge i numeri letti male (es. 061 letto 67)
-function fixNumbering(list){const nb=list.filter(x=>x.n!=null),cnt={};nb.forEach((x,k)=>{const c=x.n-k;cnt[c]=(cnt[c]||0)+1});
- const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
- if(best&&nb.length>=3&&best[1]>=nb.length*.6){const c=+best[0];nb.forEach((x,k)=>{if(x.n!==k+c)x.n=k+c})}}
+function fixNumbering(list){
+ // correzione locale: un numero fuori posto tra due vicini coerenti (es. 061 letto 67); tollera numeri mancanti
+ const ix=list.map((x,i)=>x.n!=null?i:-1).filter(i=>i>=0),N=k=>list[ix[k]].n;
+ for(let k=0;k<ix.length;k++){const n=N(k),p=k>0?N(k-1):null,q=k<ix.length-1?N(k+1):null;
+  if(p!=null&&q!=null){if(!(p<n&&n<q)&&q-p===2)list[ix[k]].n=p+1}
+  else if(q!=null&&k+2<ix.length&&N(k+2)===q+1&&n!==q-1&&!(n<q))list[ix[k]].n=q-1
+  else if(p!=null&&k>=2&&N(k-2)===p-1&&n!==p+1&&!(n>p))list[ix[k]].n=p+1}}
 // ---------- OCR sul dispositivo (ML Kit) ----------
-const DIST_RE=/^(?:km\.?)?\s*(\d{1,3})\s*[.,]\s*(\d{3})$/i;
+const DIST_RE=/^(?:km[.,]?)?\s*(\d{1,3})\s*[.,]\s*(\d{3})$/i;
 function cellFromLines(ls){
  // ls: righe con coordinate relative alla casella (rx,ry centro, 0-1), ordinate dall'alto
  let n=null;const nums=[],texts=[];let danger=0;
- for(const l of ls){const t=l.text.trim();if(!t)continue;
-  if(/^km\.?$/i.test(t))continue;
+ for(const l of ls){const t=l.text.replace(/[|\[\]{}¦]/g,' ').replace(/\s{2,}/g,' ').trim();if(!t)continue;
+  if(/^km[.,]?$/i.test(t))continue;
   const mN=t.match(/^0*(\d{1,3})$/);if(mN&&n==null&&l.ry<.35&&l.rx<.5){n=+mN[1];continue}
   const md=t.replace(/\s+/g,' ').match(DIST_RE);if(md){nums.push(+(md[1]+'.'+md[2]));continue}
   if(/^!{1,3}$/.test(t)){danger=Math.max(danger,t.length);continue}
   if(/ADAGIO|PERICOL|ATTENZIONE/i.test(t))danger=Math.max(danger,1);
-  if(t.replace(/[^A-Za-zÀ-ÿ]/g,'').length>=2)texts.push(t.replace(/^km\.?\s*/i,''));
+  const tt=t.replace(/^km[.,]?\s*/i,'');if(tt.replace(/[^A-Za-zÀ-ÿ]/g,'').length>=2)texts.push(tt);
  }
  nums.sort((a,b)=>a-b);
  return{n,partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,300),danger}}
@@ -657,11 +702,21 @@ async function extractByOcr(p){
  p.status='OCR…';renderEd();
  const c=await rotatedCanvas(p.blob,g.angle,2400),r=await Ocr.recognize({image:c.toDataURL('image/jpeg',.92)});
  const W=r.width||c.width,H=r.height||c.height;
- const lines=(r.lines||[]).map(l=>({text:String(l.text||''),cx:(l.x0+l.x1)/2/W,cy:(l.y0+l.y1)/2/H,y0:l.y0/H}));
- p.raw=lines.map(l=>(l.cx.toFixed(3)+','+l.cy.toFixed(3)+' '+l.text)).join('\n').slice(0,20000);
- const inBox=(l,b)=>l.cx>=b[0]&&l.cx<=b[2]&&l.cy>=b[1]&&l.cy<=b[3];
+ // parole singole (se il plugin le fornisce): una riga OCR può unire testi di vignette vicine
+ const words=[];(r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H;words.push({text:String(w.text||''),x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)})})});
+ p.raw=(r.lines||[]).map(l=>(((l.x0+l.x1)/2/W).toFixed(3)+','+((l.y0+l.y1)/2/H).toFixed(3)+' '+l.text)).join('\n').slice(0,20000);
+ const cellOf=new Map(),allCells=gb.cells;
+ // vignetta di ogni parola: dentro la casella, con tolleranza in alto per i riquadri del numero che sporgono
+ for(const w of words){let best=-1,bd=1;allCells.forEach((b,i)=>{if(w.cx<b[0]-.005||w.cx>b[2]+.005||w.cy<b[1]-.02||w.cy>b[3]+.003)return;const d=w.cy<b[1]?b[1]-w.cy:w.cy>b[3]?w.cy-b[3]:0;if(d<bd){bd=d;best=i}});if(best>=0)cellOf.set(w,best)}
+ const regroup=ws=>{const L=[];for(const w of [...ws].sort((a,b)=>a.cy-b.cy)){const r0=L.find(q=>Math.abs(q.cy-w.cy)<Math.max(q.h,w.h)*.6);if(r0){r0.ws.push(w);r0.cy=r0.ws.reduce((t,q)=>t+q.cy,0)/r0.ws.length;r0.h=Math.max(r0.h,w.h)}else L.push({cy:w.cy,h:w.h,ws:[w]})}
+  // pezzi della stessa altezza ma lontani in orizzontale (es. "029" e "inversione più comoda") restano separati
+  const out=[];for(const q of L){q.ws.sort((a,b)=>a.cx-b.cx);let seg=[q.ws[0]];
+   const flush=()=>{const x0=Math.min(...seg.map(w=>w.x0)),x1=Math.max(...seg.map(w=>w.x1));out.push({text:seg.map(w=>w.text).join(' '),cx:(x0+x1)/2,cy:q.cy})};
+   for(let i=1;i<q.ws.length;i++){if(q.ws[i].x0-q.ws[i-1].x1>q.h*2.5){flush();seg=[]}seg.push(q.ws[i])}flush()}
+  return out};
  const rel=(l,b)=>({...l,rx:(l.cx-b[0])/(b[2]-b[0]),ry:(l.cy-b[1])/(b[3]-b[1])});
- const pick=b=>lines.filter(l=>inBox(l,b)).map(l=>rel(l,b)).sort((a,b2)=>a.cy-b2.cy||a.cx-b2.cx);
+ const pick=b=>{const ids=allCells.map((c,i)=>i).filter(i=>{const c=allCells[i];return c[1]>=b[1]-1e-6&&c[3]<=b[3]+1e-6&&c[0]>=b[0]-1e-6&&c[2]<=b[2]+1e-6});
+  return regroup(words.filter(w=>ids.includes(cellOf.get(w)))).map(l=>rel(l,b)).sort((a,b2)=>a.cy-b2.cy||a.cx-b2.cx)};
  // formato rally (righe divise in colonne distanza|tulipano|note): una sola distanza per riga
  const rowsB=gb.rows,cellsPerRow=Math.round(gb.cells.length/rowsB.length);
  let units=gb.cells;
@@ -669,13 +724,14 @@ async function extractByOcr(p){
   if(oneDist>=rowsB.length*.6&&gb.cells.filter(cb=>pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length<=rowsB.length)units=rowsB}
  const imgs=await cropAll(p.blob,units,g.angle,-.004),list=[];
  units.forEach((b,i)=>{const ls=pick(b);if(!ls.length)return;const o=cellFromLines(ls);
+  if(o.partial==null&&o.km==null&&!o.text)return; // vignetta vuota (solo il numero)
   if(o.n==null&&o.partial==null&&o.km==null&&o.text.length<25)return;
   list.push({...o,cap:null,img:imgs[i]})});
  if(!list.length)throw new Error('nessuna casella letta');
  fixNumbering(list);
  // totale a piè di pagina: numero con decimali sotto la griglia
  const bottom=rowsB[rowsB.length-1][3];let total=null;
- for(const l of lines.filter(l=>l.cy>bottom).sort((a,b)=>a.cx-b.cx)){const m=l.text.trim().match(DIST_RE);if(m){total=+(m[1]+'.'+m[2]);break}}
+ for(const l of regroup(words.filter(w=>w.cy>bottom+.003&&!cellOf.has(w))).sort((a,b)=>a.cx-b.cx)){const m=l.text.replace(/[|]/g,'').trim().match(DIST_RE);if(m){total=+(m[1]+'.'+m[2]);break}}
  finishList(p,list,total,' · griglia '+rowsB.length+'×'+(units===rowsB?1:cellsPerRow)+' · OCR');
  return true}
 async function extractByCells(p,gen){
@@ -709,6 +765,9 @@ async function extractByCells(p,gen){
  fixNumbering(list);
  finishList(p,list,total,' · griglia '+gb.rows.length+'×'+Math.round(cells.length/gb.rows.length)+' · una vignetta alla volta');
  return true}
+// Claude (endpoint compatibile OpenAI di Anthropic): niente temperature < 1, header propri per l'elenco modelli
+const isAnthropic=u=>/anthropic\.com/i.test(u||'');
+const isClaude=()=>isAnthropic(S.api)||/^claude/i.test(S.model||'');
 async function extractPage(p){
  const useOcr=!!(Ocr&&S.engine==='ocr');
  if(useOcr){p.status='estrazione…';p.err='';renderEd();try{await extractByOcr(p)}catch(err){p.status='errore';p.err=err.message||String(err)}renderEd();saveEd();return}
@@ -726,7 +785,7 @@ async function extractPage(p){
    const g=await Nano.generate({system:PROMPT,prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
    text=g.text;p.raw=String(text||'').slice(0,20000);p.finish=g.finishReason||'';if(!text)throw new Error('risposta vuota da Gemini Nano');
   }else{
-  const r=await fetch(S.api.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(S.token?{Authorization:'Bearer '+S.token}:{})},body:JSON.stringify({model:S.model,temperature:0,max_tokens:6000,messages:[{role:'system',content:PROMPT},{role:'user',content:[{type:'text',text:'Estrai tutte le caselle di questa pagina di roadbook.'},{type:'image_url',image_url:{url:dataUrl}}]}]})});
+  const r=await fetch(S.api.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(S.token?{Authorization:'Bearer '+S.token}:{}),...(isAnthropic(S.api)?{'anthropic-dangerous-direct-browser-access':'true'}:{})},body:JSON.stringify({model:S.model,...(isClaude()?{}:{temperature:0}),max_tokens:6000,messages:[{role:'system',content:PROMPT},{role:'user',content:[{type:'text',text:'Estrai tutte le caselle di questa pagina di roadbook.'},{type:'image_url',image_url:{url:dataUrl}}]}]})});
   if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,160));
   const j=await r.json();text=j.choices?.[0]?.message?.content;p.raw=String(text||'').slice(0,20000);p.finish=j.choices?.[0]?.finish_reason||'';
   }
@@ -758,9 +817,9 @@ async function nanoStatusUi(){
 $('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
 
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS],['Fotocamera',Cam]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
 $('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api'};DB.put('kv',S,'settings').catch(()=>{})});
-$('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const r=await fetch($('#sApi').value.trim().replace(/\/+$/,'')+'/models',{headers:$('#sToken').value.trim()?{Authorization:'Bearer '+$('#sToken').value.trim()}:{}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+$('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const base=$('#sApi').value.trim().replace(/\/+$/,''),tok=$('#sToken').value.trim();const r=await fetch(base+'/models',{headers:isAnthropic(base)?{'x-api-key':tok,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:(tok?{Authorization:'Bearer '+tok}:{})});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));
  const sel=$('#sModelSel');sel.innerHTML='<option value="">— '+ids.length+' modelli —</option>'+ids.map(i=>'<option value="'+esc(i)+'"'+(i===$('#sModel').value?' selected':'')+'>'+esc(i)+'</option>').join('');$('#sModelL').hidden=!ids.length;o.textContent='OK: '+ids.length+' modelli';}catch(e){o.textContent='Errore: '+(e.message.includes('fetch')?'rete o CORS':e.message)}};
 $('#sModelSel').onchange=e=>{if(e.target.value){$('#sModel').value=e.target.value;$('#sModel').dispatchEvent(new Event('change',{bubbles:true}))}};
