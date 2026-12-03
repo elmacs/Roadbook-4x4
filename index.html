@@ -185,7 +185,11 @@ dialog h3{margin:0 0 10px;font-size:20px}
  <header class="bar"><button data-go="nav">◀</button><div class="t">Impostazioni</div></header>
  <div class="scrollv">
   <div class="card">
-   <h2 style="margin-top:0">Estrazione (API compatibile OpenAI)</h2>
+   <h2 style="margin-top:0">Estrazione</h2>
+   <div id="sNanoBox" hidden>
+    <label>Motore<select id="sEngine"><option value="nano">Gemini Nano sul telefono (offline)</option><option value="api">API compatibile OpenAI (vLLM, Gemini…)</option></select></label>
+    <div class="row" style="margin:8px 0"><span id="sNanoT" class="hint" style="flex:1"></span><button id="sNanoDl" type="button" hidden>Scarica modello</button></div>
+   </div>
    <label>URL base<input id="sApi" placeholder="https://llm.esempio.it/v1" inputmode="url"></label>
    <label>Modello (vision)<input id="sModel" placeholder="gemma-4-26B-A4B-it" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
    <label id="sModelL" hidden>Scegli dall'elenco<select id="sModelSel"></select></label>
@@ -231,7 +235,7 @@ const CDN={leafJs:'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.
 const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const plug=n=>NATIVE&&Capacitor.registerPlugin?Capacitor.registerPlugin(n):null;
-const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share');
+const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
 const blobUrls=new WeakMap();
@@ -248,7 +252,7 @@ const DB={db:null,
  all(st){return this.tx(st,'readonly',s=>s.getAll())}};
 
 // ---------- stato ----------
-const DEF_SET={api:'',model:'',token:'',calib:0,maxAcc:25,sync:true};
+const DEF_SET={api:'',model:'',token:'',calib:0,maxAcc:25,sync:true,engine:'api'};
 let S={...DEF_SET};
 let st={bookId:null,idx:0,odo:0,trackId:null,theme:'night',reverse:false};
 let book=null,track=null,running=false,watchId=null,last=null,lastFix=null,spd=null,cap=null,wakeLock=null,dirtyTrk=false,saveT=null;
@@ -499,23 +503,51 @@ async function importJson(p){
  $('#jOk').onclick=async()=>{try{const {rows,total}=parseJSON(t.value);const bmp=await createImageBitmap(p.blob);const w=bmp.width,h=bmp.height;bmp.close?.();const k=await applyRows(p,rows,total,w,h,$('#jYx').checked);d.close();renderEd();saveEd();toast('Importate '+k+' caselle')}catch(e){$('#jErr').textContent='Errore: '+e.message}};
 }
 async function extractPage(p){
- if(!S.api||!S.model){toast('Configura URL e modello nelle Impostazioni');openSet();return}
+ const useNano=!!(Nano&&S.engine==='nano');
+ if(!useNano&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
  p.status='estrazione…';p.err='';renderEd();
  try{
   const bmp=await createImageBitmap(p.blob),s=Math.min(1,1600/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close?.();
   const dataUrl=c.toDataURL('image/jpeg',.85);
+  let text;
+  if(useNano){
+   p.status='Gemini Nano…';renderEd();await nanoReady();
+   const g=await Nano.generate({system:PROMPT,prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
+   text=g.text;if(!text)throw new Error('risposta vuota da Gemini Nano');
+  }else{
   const r=await fetch(S.api.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(S.token?{Authorization:'Bearer '+S.token}:{})},body:JSON.stringify({model:S.model,temperature:0,max_tokens:6000,messages:[{role:'system',content:PROMPT},{role:'user',content:[{type:'text',text:'Estrai tutte le caselle di questa pagina di roadbook.'},{type:'image_url',image_url:{url:dataUrl}}]}]})});
   if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,160));
-  const j=await r.json(),{rows,total}=parseJSON(j.choices?.[0]?.message?.content);
+  const j=await r.json();text=j.choices?.[0]?.message?.content;
+  }
+  const {rows,total}=parseJSON(text);
   if(!rows.length)throw new Error('nessuna casella trovata');
-  await applyRows(p,rows,total,c.width,c.height,/gemini/i.test(S.model));
+  await applyRows(p,rows,total,c.width,c.height,useNano||/gemini/i.test(S.model));
  }catch(err){p.status='errore';p.err=err.message.includes('Failed to fetch')?'rete/CORS':err.message}
  renderEd();saveEd();
 }
 
+// ---------- Gemini Nano (solo APK) ----------
+let nanoTot=0;
+async function nanoDownload(){
+ const t=$('#sNanoT');const h=await Nano.addListener('download',ev=>{if(ev.event==='started')nanoTot=ev.total||0;if(ev.event==='progress'){const m=nanoTot?Math.round(ev.done/nanoTot*100)+'%':Math.round(ev.done/1048576)+' MB';t.textContent='Download Gemini Nano: '+m;toast('Download Gemini Nano: '+m)}});
+ try{await Nano.download()}finally{h.remove()}
+}
+async function nanoReady(){
+ const st=await Nano.status();
+ if(st.status==='available')return;
+ if(st.status==='unavailable')throw new Error('Gemini Nano non disponibile su questo telefono');
+ toast('Scarico Gemini Nano, serve una volta sola…');await nanoDownload();
+}
+async function nanoStatusUi(){
+ if(!Nano)return;const t=$('#sNanoT'),b=$('#sNanoDl');t.textContent='Controllo Gemini Nano…';b.hidden=true;
+ try{const st=await Nano.status();t.textContent={available:'Gemini Nano pronto'+(st.model?' ('+st.model+')':''),downloadable:'Gemini Nano da scaricare (una volta, serve rete)',downloading:'Gemini Nano in download…',unavailable:'Gemini Nano non disponibile su questo telefono'}[st.status]||st.status;b.hidden=st.status!=='downloadable'}
+ catch(e){t.textContent='Gemini Nano: '+(e.message||e)}
+}
+$('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
+
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;show('set')}
-$('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked};DB.put('kv',S,'settings').catch(()=>{})});
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!Nano;nanoStatusUi();show('set')}
+$('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api'};DB.put('kv',S,'settings').catch(()=>{})});
 $('#sTest').onclick=async()=>{const o=$('#sTestR');o.textContent='…';try{const r=await fetch($('#sApi').value.trim().replace(/\/+$/,'')+'/models',{headers:$('#sToken').value.trim()?{Authorization:'Bearer '+$('#sToken').value.trim()}:{}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));
  const sel=$('#sModelSel');sel.innerHTML='<option value="">— '+ids.length+' modelli —</option>'+ids.map(i=>'<option value="'+esc(i)+'"'+(i===$('#sModel').value?' selected':'')+'>'+esc(i)+'</option>').join('');$('#sModelL').hidden=!ids.length;o.textContent='OK: '+ids.length+' modelli';}catch(e){o.textContent='Errore: '+(e.message.includes('fetch')?'rete o CORS':e.message)}};
