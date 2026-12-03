@@ -237,7 +237,7 @@ const CDN={leafJs:'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.
 const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const APPVER='__APP_VERSION__';
-const plug=n=>NATIVE&&Capacitor.registerPlugin?Capacitor.registerPlugin(n):null;
+const plug=n=>{if(!NATIVE)return null;try{if(Capacitor.isPluginAvailable&&!Capacitor.isPluginAvailable(n))return null;return Capacitor.registerPlugin?Capacitor.registerPlugin(n):(Capacitor.Plugins&&Capacitor.Plugins[n])||null}catch(e){return null}};
 const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
@@ -549,7 +549,7 @@ async function nanoStatusUi(){
 $('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
 
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!Nano;$('#sNanoWeb').hidden=!!Nano;$('#appVer').textContent=NATIVE?'App Android v'+APPVER:'Versione web (PWA)';nanoStatusUi();show('set')}
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!Nano;$('#sNanoWeb').hidden=!!Nano;$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['Gemini Nano',Nano],['Condivisione',SH&&FS]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
 $('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api'};DB.put('kv',S,'settings').catch(()=>{})});
 $('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const r=await fetch($('#sApi').value.trim().replace(/\/+$/,'')+'/models',{headers:$('#sToken').value.trim()?{Authorization:'Bearer '+$('#sToken').value.trim()}:{}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));
