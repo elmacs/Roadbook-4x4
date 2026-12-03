@@ -210,6 +210,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
 </section>
 
 <dialog id="dlg"><form id="dlgF"><h3 id="dlgT"></h3><input id="dlgI"><div class="dlgb"><button type="button" id="dlgNo">Annulla</button><button class="pri" id="dlgOk">OK</button></div></form></dialog>
+<dialog id="rdlg"><h3>Risposta del modello</h3><p class="hint" id="rInfo"></p><textarea id="rTxt" rows="12" readonly spellcheck="false"></textarea><div class="dlgb"><button type="button" id="rCopy">Copia</button><button type="button" class="pri" id="rClose">Chiudi</button></div></dialog>
 <dialog id="jdlg"><h3>Incolla JSON</h3><p class="hint">1. Copia il prompt. 2. Nell'app Gemini allega la foto di questa pagina e incolla il prompt. 3. Copia la risposta e incollala qui.</p><button type="button" id="jCopy" style="width:100%;margin-bottom:8px">Copia prompt</button><textarea id="jTxt" rows="8" placeholder='{"rows":[...]}' spellcheck="false"></textarea><label style="display:flex;gap:10px;align-items:center;margin-top:8px;color:var(--ink)"><input type="checkbox" id="jYx" checked style="width:24px;height:24px"> Risposta da Gemini (box in formato [y, x])</label><div id="jErr" class="hint" style="color:var(--bad)"></div><div class="dlgb"><button type="button" id="jNo">Annulla</button><button type="button" class="pri" id="jOk">Importa</button></div></dialog>
 <dialog id="menu"><h3>Menu</h3><div class="mg">
  <button data-m="books">Roadbook…</button>
@@ -404,7 +405,7 @@ const saveEd=()=>{clearTimeout(edT);edT=setTimeout(async()=>{await DB.put('books
 async function openEditor(id){ed=id?await DB.get('books',id):{id:uid(),name:'Roadbook '+new Date().toLocaleDateString('it-IT'),created:Date.now(),pages:[],notes:[]};if(!id)await DB.put('books',ed);renderEd();show('edit')}
 function renderEd(){
  $('#edName').value=ed.name;
- $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button><button data-a="slice">Dividi</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
+ $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
  renderEdNotes();
 }
 function renderEdNotes(){
@@ -441,10 +442,13 @@ $('#edFile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 $('#edPages').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
  if(a==='ext')await extractPage(p);
  else if(a==='json')await importJson(p);
+ else if(a==='raw'){const d=$('#rdlg');$('#rInfo').textContent=(p.finish?'Motivo di fine: '+p.finish+' · ':'')+(p.raw||'').length+' caratteri';$('#rTxt').value=p.raw||'';d.showModal()}
  else if(a==='slice'){const v=String(await ask('Griglia: righe x colonne (es. 6 oppure 4x3; aggiungi "c" per leggere per colonne, es. 8x2c)','4x3')||'').trim().toLowerCase();const m=v.match(/^(\d+)\s*(?:[x×*]\s*(\d+))?\s*(c?)$/);const R=m?+m[1]:0,C=m?+(m[2]||1):0;if(R>0&&C>0&&R*C<=60){const boxes=[];if(m[3])for(let c=0;c<C;c++)for(let r=0;r<R;r++)boxes.push([c/C,r/R,(c+1)/C,(r+1)/R]);else for(let r=0;r<R;r++)for(let c=0;c<C;c++)boxes.push([c/C,r/R,(c+1)/C,(r+1)/R]);const imgs=await cropAll(p.blob,boxes);placeNotes(p,imgs.map(img=>({img,km:null,partial:null,cap:null,text:'',danger:0,n:null})));p.status='divisa';p.err='';renderEd();saveEd()}}
  else if(a==='rot'){p.blob=await rotateBlob(p.blob);p.status='da estrarre';renderEd();saveEd()}
  else if(a==='up'&&i>0){[ed.pages[i-1],ed.pages[i]]=[ed.pages[i],ed.pages[i-1]];renderEd();saveEd()}
  else if(a==='delp'){if(await ask('Eliminare la pagina e le sue note?',null,{input:false})){ed.notes=ed.notes.filter(x=>x.page!==p.id);ed.pages.splice(i,1);renderEd();saveEd()}}});
+$('#rClose').onclick=()=>$('#rdlg').close();
+$('#rCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#rTxt').value);toast('Risposta copiata')}catch(e){$('#rTxt').select();toast('Seleziona e copia il testo')}};
 $('#edExtAll').onclick=async()=>{for(const p of ed.pages){if(p.status!=='estratta')await extractPage(p)}toast('Estrazione completata')};
 async function rotateBlob(b){const bmp=await createImageBitmap(b);const c=document.createElement('canvas');c.width=bmp.height;c.height=bmp.width;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(bmp,0,0);bmp.close?.();return toBlob(c,'image/jpeg',.9)}
 async function cropAll(blob,boxes){
@@ -472,11 +476,25 @@ Rispondi SOLO con JSON valido, senza testo prima o dopo:
 {"layout":"righe" o "griglia","page_total":numero o null,"rows":[{"n":numero o null,"km":numero o null,"partial":numero o null,"cap":intero o null,"text":"...","danger":0-3,"box":{"top":0-1000,"left":0-1000,"bottom":0-1000,"right":0-1000}}]}
 "box" è il riquadro dell'intera casella misurato sulla foto, in coordinate normalizzate 0-1000 (top/bottom in verticale dall'alto, left/right in orizzontale da sinistra). Non dividere la pagina in parti uguali: segui i bordi reali delle caselle.
 Ordine: per la griglia leggi riga per riga da sinistra a destra, dall'alto in basso (segue di solito la numerazione); per il formato rally con più colonne di righe, prima tutta la colonna di sinistra. Converti la virgola decimale in punto (es. 2,450 -> 2.45). Non inventare caselle, non unire caselle diverse e non includere caselle vuote; ignora intestazioni, avvertenze e numero di pagina.`;
+function salvageRows(t){
+ const i=t.search(/"rows"\s*:\s*\[/),s0=i>=0?t.indexOf('[',i)+1:t.indexOf('[')+1;if(s0<=0)return null;
+ const out=[];let depth=0,st=-1,inS=false,es=false;
+ for(let k=s0;k<t.length;k++){const ch=t[k];
+  if(inS){if(es)es=false;else if(ch==='\\')es=true;else if(ch==='"')inS=false;continue}
+  if(ch==='"'){inS=true;continue}
+  if(ch==='{'){if(!depth)st=k;depth++}
+  else if(ch==='}'){depth--;if(!depth&&st>=0){try{out.push(JSON.parse(t.slice(st,k+1)))}catch(e){}st=-1}}
+  else if(ch===']'&&!depth)break}
+ return out.length?out:null}
 function parseJSON(t){
- t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'');
+ t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'')
+  .replace(/(:\s*-?\d+),(\d+)/g,'$1.$2')      // 1,800 -> 1.800 (virgola decimale)
+  .replace(/,\s*([}\]])/g,'$1');              // virgole finali
  const a=t.indexOf('{'),b=t.lastIndexOf('}');
  if(a>=0&&b>a){try{const j=JSON.parse(t.slice(a,b+1)),total=num(j.page_total);if(Array.isArray(j.rows))return{rows:j.rows,total};for(const v of Object.values(j))if(Array.isArray(v))return{rows:v,total}}catch(e){}}
- const c=t.indexOf('['),d=t.lastIndexOf(']');if(c>=0&&d>c){try{return{rows:JSON.parse(t.slice(c,d+1)),total:null}}catch(e){}}
+ const c=t.indexOf('['),d=t.lastIndexOf(']');if(c>=0&&d>c){try{const r=JSON.parse(t.slice(c,d+1));if(Array.isArray(r))return{rows:r,total:null}}catch(e){}}
+ const rows=salvageRows(t);
+ if(rows){const m=t.match(/"page_total"\s*:\s*(-?\d+(?:\.\d+)?)/);return{rows,total:m?num(m[1]):null,partial:true}}
  throw new Error('risposta non in JSON')}
 function normBox(b,iw,ih,yx){
  if(b&&!Array.isArray(b)&&typeof b==='object'){const g=k=>b[k];b=[g('left')??g('x0')??g('xmin'),g('top')??g('y0')??g('ymin'),g('right')??g('x1')??g('xmax'),g('bottom')??g('y1')??g('ymax')]}
@@ -516,16 +534,17 @@ async function extractPage(p){
   if(useNano){
    p.status='Gemini Nano…';renderEd();await nanoReady();
    const g=await Nano.generate({system:PROMPT,prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
-   text=g.text;if(!text)throw new Error('risposta vuota da Gemini Nano');
+   text=g.text;p.raw=String(text||'').slice(0,20000);p.finish=g.finishReason||'';if(!text)throw new Error('risposta vuota da Gemini Nano');
   }else{
   const r=await fetch(S.api.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(S.token?{Authorization:'Bearer '+S.token}:{})},body:JSON.stringify({model:S.model,temperature:0,max_tokens:6000,messages:[{role:'system',content:PROMPT},{role:'user',content:[{type:'text',text:'Estrai tutte le caselle di questa pagina di roadbook.'},{type:'image_url',image_url:{url:dataUrl}}]}]})});
   if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,160));
-  const j=await r.json();text=j.choices?.[0]?.message?.content;
+  const j=await r.json();text=j.choices?.[0]?.message?.content;p.raw=String(text||'').slice(0,20000);p.finish=j.choices?.[0]?.finish_reason||'';
   }
-  const {rows,total}=parseJSON(text);
+  const {rows,total,partial}=parseJSON(text);
   if(!rows.length)throw new Error('nessuna casella trovata');
   await applyRows(p,rows,total,c.width,c.height,useNano||/gemini/i.test(S.model));
- }catch(err){p.status='errore';p.err=err.message.includes('Failed to fetch')?'rete/CORS':err.message}
+  if(partial)p.err+=' · risposta incompleta, controlla le ultime caselle';
+ }catch(err){p.status='errore';p.err=(err.message.includes('Failed to fetch')?'rete/CORS':err.message)+(p.finish?' (fine: '+p.finish+')':'')}
  renderEd();saveEd();
 }
 
