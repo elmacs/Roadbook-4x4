@@ -451,8 +451,76 @@ $('#rClose').onclick=()=>$('#rdlg').close();
 $('#rCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#rTxt').value);toast('Risposta copiata')}catch(e){$('#rTxt').select();toast('Seleziona e copia il testo')}};
 $('#edExtAll').onclick=async()=>{for(const p of ed.pages){if(p.status!=='estratta')await extractPage(p)}toast('Estrazione completata')};
 async function rotateBlob(b){const bmp=await createImageBitmap(b);const c=document.createElement('canvas');c.width=bmp.height;c.height=bmp.width;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(bmp,0,0);bmp.close?.();return toBlob(c,'image/jpeg',.9)}
-async function cropAll(blob,boxes){
- const bmp=await createImageBitmap(blob),W=bmp.width,H=bmp.height,out=[];
+// ---------- rilevamento automatico della griglia ----------
+async function rotatedCanvas(blob,angle,maxSide){
+ const bmp=await createImageBitmap(blob),s=maxSide?Math.min(1,maxSide/Math.max(bmp.width,bmp.height)):1;
+ const W=Math.round(bmp.width*s),H=Math.round(bmp.height*s),c=document.createElement('canvas');c.width=W;c.height=H;
+ const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,W,H);
+ x.translate(W/2,H/2);x.rotate(angle*Math.PI/180);x.drawImage(bmp,-W/2,-H/2,W,H);bmp.close?.();return c}
+function darkMap(c){
+ // soglia adattiva locale (Bradley): scuro se più scuro della media dei dintorni; regge luce non uniforme
+ const W=c.width,H=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,g=new Uint8Array(W*H),I=new Float64Array((W+1)*(H+1));
+ for(let i=0,j=0;j<g.length;i+=4,j++)g[j]=(d[i]*77+d[i+1]*150+d[i+2]*29)>>8;
+ for(let y=0;y<H;y++){let r=0;for(let x=0;x<W;x++){r+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+r}}
+ const h=Math.max(8,Math.round(Math.max(W,H)/50)),dk=new Uint8Array(W*H);
+ for(let y=0;y<H;y++){const y0=Math.max(0,y-h),y1=Math.min(H,y+h+1);for(let x=0;x<W;x++){const x0=Math.max(0,x-h),x1=Math.min(W,x+h+1),n=(x1-x0)*(y1-y0),sum=I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0];dk[y*W+x]=g[y*W+x]*n<sum*.82?1:0}}
+ return{W,H,dk}}
+function linePeaks(prof,min,prom,gap,d){
+ // picchi stretti (linee): valore alto e molto più alto dei dintorni a distanza d
+ const out=[];let i=0;const n=prof.length;
+ while(i<n){if(prof[i]>=min){let j=i,b=i;while(j<n&&prof[j]>=min){if(prof[j]>prof[b])b=j;j++}
+   const side=Math.max(prof[Math.max(0,b-d)],prof[Math.min(n-1,b+d)]);if(prof[b]-side>=prom)out.push(b);i=j}else i++}
+ const m=[];for(const q of out){if(m.length&&q-m[m.length-1]<gap){if(prof[q]>prof[m[m.length-1]])m[m.length-1]=q;continue}m.push(q)}return m}
+const smooth=a=>a.map((v,i)=>((a[i-1]??v)+v+(a[i+1]??v))/3);
+async function detectGrid(blob){
+ try{
+  let c=await rotatedCanvas(blob,0,1400),{W,H,dk}=darkMap(c);
+  const pts=[];for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(dk[y*W+x])pts.push(x-W/2,y-H/2);
+  if(pts.length<400)return null;
+  let bestA=0,bestS=-1;
+  for(let a=-5;a<=5.001;a+=.25){const r=a*Math.PI/180,sn=Math.sin(r),cs=Math.cos(r),off=Math.ceil(W/2+H/2),prof=new Float64Array(2*off+2);
+   for(let i=0;i<pts.length;i+=2){prof[Math.round(pts[i]*sn+pts[i+1]*cs)+off]++}
+   let sc=0;for(const v of prof)sc+=v*v;if(sc>bestS){bestS=sc;bestA=a}}
+  if(bestA){c=await rotatedCanvas(blob,bestA,1400);({W,H,dk}=darkMap(c))}
+  // mappe dilatate di 1px (tollerano linee sottili/antialias)
+  const dH=new Uint8Array(W*H),dV=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;if(dk[i]||(y>0&&dk[i-W])||(y<H-1&&dk[i+W]))dH[i]=1;if(dk[i]||(x>0&&dk[i-1])||(x<W-1&&dk[i+1]))dV[i]=1}
+  // linee orizzontali: profilo per riga con piccola inclinazione residua (prospettiva)
+  const rp=new Array(H).fill(0);
+  for(const sh of [-.025,-.016,-.008,0,.008,.016,.025]){for(let y=0;y<H;y++){let t=0;for(let x=0;x<W;x++){const yy=y+Math.round(sh*(x-W/2));if(yy>=0&&yy<H)t+=dH[yy*W+x]}if(t>rp[y])rp[y]=t}}
+  const hl=linePeaks(rp,.5*W,.3*W,Math.max(4,H*.02),Math.max(5,Math.round(H*.008)));
+  if(hl.length<2)return null;
+  const bands=[];
+  for(let i=0;i+1<hl.length;i++){const y0=hl[i],y1=hl[i+1];if(y1-y0<H*.05)continue;
+   const m=Math.max(3,(y1-y0)*.1),a=Math.round(y0+m),b=Math.round(y1-m),hg=b-a,yc=(a+b)/2,cp=new Array(W).fill(0);
+   for(const sh of [-.08,-.06,-.04,-.02,0,.02,.04,.06,.08]){const c2=new Array(W).fill(0);
+    for(let y=a;y<b;y++){const off=Math.round(sh*(y-yc)),row=y*W;for(let x=0;x<W;x++){const xx=x+off;if(xx>=0&&xx<W)c2[x]+=dV[row+xx]}}
+    for(let x=0;x<W;x++)if(c2[x]>cp[x])cp[x]=c2[x]}
+   const vl=linePeaks(cp,.8*hg,.5*hg,Math.max(4,W*.02),Math.max(5,Math.round(W*.008)));
+   const v2=[];for(const q of vl)if(!v2.length||q-v2[v2.length-1]>W*.08)v2.push(q);
+   bands.push({y0:y0/H,y1:y1/H,vl:v2})}
+  // righe senza divisori verticali (intestazione, bordo del foglio) scartate se le altre li hanno
+  let kept=bands.filter(b=>b.vl.length>=2);if(kept.length<Math.max(1,bands.length/2))kept=bands;
+  {const c0={};kept.forEach(b=>c0[b.vl.length]=(c0[b.vl.length]||0)+1);const md=+Object.keys(c0).sort((a,b)=>c0[b]-c0[a]||b-a)[0];
+   if(md>=3){const ms=kept.filter(b=>b.vl.length===md),inner=[];for(let k=1;k<md-1;k++)inner.push(ms.reduce((t,b)=>t+b.vl[k],0)/ms.length);
+    kept=kept.filter(b=>b.vl.length===md||b.vl.some(q=>inner.some(r=>Math.abs(q-r)<W*.05)))}}
+  // schema di colonne comune: il numero di divisori più frequente
+  const cnt={};kept.forEach(b=>cnt[b.vl.length]=(cnt[b.vl.length]||0)+1);
+  const mode=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||b-a)[0];
+  const ref=[];if(mode>=2){const ms=kept.filter(b=>b.vl.length===mode);for(let k=0;k<mode;k++)ref.push(ms.reduce((t,b)=>t+b.vl[k],0)/ms.length)}
+  const out=kept.map(b=>{let v=b.vl;
+   if(mode>=2&&v.length!==mode){const pick=ref.map(r=>{let best=null;for(const q of v)if(Math.abs(q-r)<W*.05&&(best==null||Math.abs(q-r)<Math.abs(best-r)))best=q;return best});v=pick.map((q,k)=>q??ref[k])}
+   const cells=[];for(let k=0;k+1<v.length;k++)cells.push([v[k]/W,v[k+1]/W]);
+   const x0=v.length>=2?v[0]/W:0,x1=v.length>=2?v[v.length-1]/W:1;
+   return{y0:b.y0,y1:b.y1,x0,x1,cells:cells.length?cells:[[x0,x1]]}});
+  const bands2=out;
+  return bands2.length?{angle:bestA,bands:bands2}:null;
+ }catch(e){return null}}
+function gridBoxes(g,extra){const bs=g.bands.slice();if(extra&&bs.length){const l=bs[bs.length-1],h=bs.reduce((t,b)=>t+b.y1-b.y0,0)/bs.length;if(l.y1+h*.9<=1)bs.push({...l,y0:l.y1,y1:Math.min(1,l.y1+h)})}
+ const cells=[],rows=[];for(const b of bs){rows.push([b.x0,b.y0,b.x1,b.y1]);for(const c of b.cells)cells.push([c[0],b.y0,c[1],b.y1])}return{cells,rows}}
+window.__rbGrid={detectGrid,gridBoxes};
+async function cropAll(blob,boxes,angle=0){
+ const bmp=angle?await rotatedCanvas(blob,angle,0):await createImageBitmap(blob),W=bmp.width,H=bmp.height,out=[];
  for(const bx of boxes){if(!bx){out.push(null);continue}
   const pad=.012,x0=Math.max(0,bx[0]-pad)*W,y0=Math.max(0,bx[1]-pad)*H,x1=Math.min(1,bx[2]+pad)*W,y1=Math.min(1,bx[3]+pad)*H;
   const sw=x1-x0,sh=y1-y0,s=Math.min(1,1000/sw),c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*s));c.height=Math.max(1,Math.round(sh*s));
@@ -469,6 +537,7 @@ const PROMPT=`Sei un lettore di roadbook per fuoristrada/rally. La pagina contie
 A) stile rally: righe a tutta larghezza con colonne distanza | tulipano | note, spesso con km progressivi e parziali;
 B) semplice: griglia di vignette (es. 3 per riga), ognuna con un piccolo riquadro col numero (un numero a tre cifre), una distanza preceduta da "km.", il disegno della manovra e a volte testo o cartelli con nomi di località.
 Nel formato B la distanza nella vignetta è quasi sempre il PARZIALE dalla vignetta precedente: mettila in "partial" e lascia "km" a null. Usa "km" solo per distanze progressive che crescono da una casella all'altra.
+I riquadri con nomi di località o di strade (cartelli) fanno parte della casella in cui si trovano: non creare caselle separate per loro. Scrivi n senza zeri iniziali (061 -> 61).
 Alcune vignette non hanno numero (n = null) e alcune contengono solo testo senza distanza (partial = null): includile comunque, al loro posto.
 Per ogni casella: n, km, partial, cap (gradi, se indicato), text = breve descrizione in italiano della manovra disegnata (freccia: dritto, destra, sinistra, tornante, al bivio, precedenza, stop) più testo e nomi dei cartelli presenti (es. 'DX al bivio, dare precedenza', 'Dritto, cartello IERONIZA'), danger 0-3 (simboli ! !! !!!, scritte ADAGIO/PERICOLO = almeno 1), box.
 Se a piè di pagina (in basso, di solito a sinistra) c'è un numero isolato con la somma delle distanze della pagina, trascrivi esattamente quel numero in "page_total"; se non c'è o non riesci a leggerlo, metti null. Non calcolarlo tu e non ricopiare numeri da queste istruzioni.
@@ -489,7 +558,8 @@ function salvageRows(t){
 function parseJSON(t){
  t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'')
   .replace(/(:\s*-?\d+),(\d+)/g,'$1.$2')      // 1,800 -> 1.800 (virgola decimale)
-  .replace(/,\s*([}\]])/g,'$1');              // virgole finali
+  .replace(/,\s*([}\]])/g,'$1')               // virgole finali
+  .replace(/(:\s*-?)0+(\d)/g,'$1$2');          // zeri iniziali (001 -> 1)
  const a=t.indexOf('{'),b=t.lastIndexOf('}');
  if(a>=0&&b>a){try{const j=JSON.parse(t.slice(a,b+1)),total=num(j.page_total);if(Array.isArray(j.rows))return{rows:j.rows,total};for(const v of Object.values(j))if(Array.isArray(v))return{rows:v,total}}catch(e){}}
  const c=t.indexOf('['),d=t.lastIndexOf(']');if(c>=0&&d>c){try{const r=JSON.parse(t.slice(c,d+1));if(Array.isArray(r))return{rows:r,total:null}}catch(e){}}
@@ -504,18 +574,31 @@ function normBox(b,iw,ih,yx){
  let[x0,y0,x1,y1]=[a[0]/sx,a[1]/sy,a[2]/sx,a[3]/sy];if(x1<x0)[x0,x1]=[x1,x0];if(y1<y0)[y0,y1]=[y1,y0];
  const cl=v=>Math.max(0,Math.min(1,v));[x0,y0,x1,y1]=[cl(x0),cl(y0),cl(x1),cl(y1)];
  return(x1-x0<.05||y1-y0<.015)?null:[x0,y0,x1,y1]}
-async function applyRows(p,rows,total,iw,ih,yx){
+async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
  rows=rows.filter(x=>x&&(num(x.km)!=null||num(x.partial)!=null||(String(x.text??'').trim()&&!/^(casella\s+)?vuota\.?$|^empty$|^vuoto$/i.test(String(x.text).trim()))));
  if(!rows.length)throw new Error('nessuna casella trovata');
-  let boxes=rows.map(x=>normBox(x.box,iw,ih,yx));
-  if(boxes.filter(Boolean).length<rows.length/2){const k=rows.length;boxes=rows.map((_,i)=>[0,i/k,1,(i+1)/k])}
-  const imgs=await cropAll(p.blob,boxes);
+  let boxes=null,angle=0,how='';
+  const g=await detectGrid(p.blob);
+  if(g){
+   let gb=gridBoxes(g);const cols0=g.bands[0]?.cells.length||1,nrows=rows.filter(x=>num(x.n)!=null||num(x.km)!=null||num(x.partial)!=null).length;
+   if(nrows>gb.cells.length&&nrows-gb.cells.length<=cols0){const ge=gridBoxes(g,true);if(ge.cells.length>gb.cells.length)gb=ge}
+   const {cells,rows:rb}=gb,junk=x=>num(x.n)==null&&num(x.km)==null&&num(x.partial)==null;
+   const fit=cnt=>{const r=rows.slice();for(let i=r.length-1;i>=0&&r.length>cnt;i--)if(junk(r[i]))r.splice(i,1);return r};
+   const rc=fit(cells.length),rr=fit(rb.length),useCells=Math.abs(cells.length-rc.length)<=Math.abs(rb.length-rr.length);
+   const cand=useCells?cells:rb,rw=useCells?rc:rr;
+   const ok=cand.length>=2&&(rw.length===cand.length||(preferGrid&&rw.length>=cand.length*.5)||(rw.length<cand.length&&cand.length-rw.length<=Math.ceil(cand.length/3)));
+   if(ok){rows=rw.slice(0,cand.length);boxes=rows.map((_,i)=>cand[i]);angle=g.angle;how=' · griglia '+(useCells?rb.length+'×'+Math.round(cells.length/rb.length):rb.length+' righe')}
+  }
+  if(!boxes){boxes=rows.map(x=>normBox(x.box,iw,ih,yx));if(boxes.filter(Boolean).length<rows.length/2){const k=rows.length;boxes=rows.map((_,i)=>[0,i/k,1,(i+1)/k])}}
+  const imgs=await cropAll(p.blob,boxes,angle);
   let list=rows.map((x,i)=>({n:num(x.n),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text??'').slice(0,300),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),img:imgs[i]}));
+  // distanze messe in "km" ma non crescenti: sono parziali
+  if(list.every(x=>x.partial==null)){const ks=list.map(x=>x.km).filter(v=>v!=null);if(ks.length>1&&ks.some((v,i)=>i&&v<ks[i-1]))list.forEach(x=>{x.partial=x.km;x.km=null})}
   const ns=list.map(x=>x.n).filter(v=>v!=null);
   if(ns.length>=list.length*.6&&new Set(ns).size===ns.length){let ln=-1e9;list=list.map((x,i)=>{const k=x.n??ln+.5;if(x.n!=null)ln=x.n;else ln=k;return[x,k,i]}).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(a=>a[0])}
   placeNotes(p,list);fillKm(ed.notes);
   const sum=list.reduce((t,x)=>t+(x.partial||0),0);
-  p.status='estratta';p.err=list.length+' caselle'+(total!=null?(Math.abs(sum-total)<.006?' · somma '+fmt(sum,3)+' ✓':' · ⚠ somma parziali '+fmt(sum,3)+', totale letto '+fmt(total,3)+': verifica'):'');return list.length;
+  p.status='estratta';p.err=list.length+' caselle'+how+(total!=null?(Math.abs(sum-total)<.006?' · somma '+fmt(sum,3)+' ✓':' · ⚠ somma parziali '+fmt(sum,3)+', totale letto '+fmt(total,3)+': verifica'):'');return list.length;
 }
 async function importJson(p){
  const d=$('#jdlg'),t=$('#jTxt');t.value='';$('#jErr').textContent='';d.showModal();
@@ -542,7 +625,7 @@ async function extractPage(p){
   }
   const {rows,total,partial}=parseJSON(text);
   if(!rows.length)throw new Error('nessuna casella trovata');
-  await applyRows(p,rows,total,c.width,c.height,useNano||/gemini/i.test(S.model));
+  await applyRows(p,rows,total,c.width,c.height,useNano||/gemini/i.test(S.model),useNano);
   if(partial)p.err+=' · risposta incompleta, controlla le ultime caselle';
  }catch(err){p.status='errore';p.err=(err.message.includes('Failed to fetch')?'rete/CORS':err.message)+(p.finish?' (fine: '+p.finish+')':'')}
  renderEd();saveEd();
