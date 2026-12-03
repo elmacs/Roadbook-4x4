@@ -11,6 +11,8 @@ android {
         versionCode((System.getenv("RB_VERSION_CODE") ?: "1") as int)
         versionName("1.0." + (System.getenv("RB_VERSION_CODE") ?: "1"))
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // solo ARM 64 bit (Pixel e quasi tutti i telefoni recenti): l'OCR incluso pesa ~10 MB per architettura
+        ndk { abiFilters 'arm64-v8a' }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
