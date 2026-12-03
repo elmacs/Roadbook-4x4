@@ -614,10 +614,10 @@ async function importJson(p){
 const CELL_PROMPT=`Leggi UNA sola casella (vignetta) di un roadbook per fuoristrada.
 Rispondi SOLO con JSON su una riga, senza altro testo:
 {"n":numero o null,"partial":numero o null,"km":numero o null,"cap":intero o null,"text":"...","danger":0-3}
-- n: il numero stampato nel riquadrino in alto a sinistra, senza zeri iniziali (es. 061 -> 61); null se manca.
+- n: il numero di 2-3 cifre stampato nel riquadrino in alto a sinistra, senza zeri iniziali (es. 061 -> 61); null se manca. Un numero con la virgola è una distanza, non n.
 - partial: la distanza scritta vicino a "km.". La virgola è il separatore decimale: 0,752 -> 0.752 e 1,792 -> 1.792 (mai 1792).
 - km: null, a meno che nella casella ci siano DUE distanze diverse: allora la minore è partial e la maggiore è km.
-- text: massimo 10 parole in italiano: la manovra indicata dalla freccia (dritto, DX, SX, al bivio, rotonda con uscita, tornante, precedenza, stop) e i nomi sui cartelli. Niente frasi come "procedi per".
+- text: trascrivi SOLO le parole stampate nella casella (note e nomi sui cartelli), così come sono. Non descrivere il disegno né le frecce. Se non ci sono parole, "".
 - danger: quanti punti esclamativi (!) ci sono; 1 anche per scritte ADAGIO o PERICOLO; altrimenti 0.
 Se la casella è vuota rispondi {"vuota":true}.`;
 const TOTAL_PROMPT=`Questa è la parte bassa di una pagina di roadbook. Se c'è un numero con i decimali (il totale in km della pagina, es. 12,980), rispondi SOLO {"total":12.98}. Se non c'è, rispondi {"total":null}. Ignora il numero di pagina.`;
@@ -645,7 +645,9 @@ async function extractByCells(p,gen){
   // virgola decimale persa (1792 -> 1.792): un parziale intero >= 100 km in una vignetta non esiste
   const fixD=r=>{const v=num(r);if(v==null)return null;return(!/[.,]/.test(String(r))&&Math.abs(v)>=100)?v/1000:v};
   let partial=fixD(o.partial),km=fixD(o.km);
-  if(partial==null&&km!=null){partial=km;km=null}else if(partial!=null&&km!=null&&km<=partial+1e-9)km=null;const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
+  if(partial==null&&km!=null){partial=km;km=null}else if(partial!=null&&km!=null&&km<=partial+1e-9)km=null;
+  // distanza scambiata per numero di casella (es. "n":2660 nella vignetta senza numero)
+  if(partial==null&&km==null&&o.n!=null&&(num(o.n)>=1000||/[.,]/.test(String(o.n)))){partial=fixD(o.n);o.n=null}const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
   if(partial==null&&km==null){const m=text.match(/km\.?\s*(\d+[.,]\d+)/i);if(m)partial=num(m[1])}
   const n=num(o.n);if(n==null&&partial==null&&km==null&&text.length<25)continue; // solo un cartello o rumore
   list.push({n,km,partial,cap:num(o.cap),text,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:imgs[i]});
@@ -654,6 +656,10 @@ async function extractByCells(p,gen){
  if(1-gb.rows[gb.rows.length-1][3]>.02){try{const [foot]=await cropAll(p.blob,[[0,gb.rows[gb.rows.length-1][3],.6,1]],g.angle);const tt=await gen(await blobToDataUrl(foot),TOTAL_PROMPT,'Leggi il totale.');raw.push('totale: '+String(tt).trim());const o=parseOne(tt);const v=num(o?.total);if(v!=null&&v>0&&v<1000&&String(o.total).match(/[.,]\d/))total=v}catch(e){}}
  p.raw=raw.join('\n').slice(0,20000);
  if(!list.length)throw new Error('nessuna casella letta');
+ // numerazione consecutiva nella pagina: corregge i numeri letti male (es. 061 letto 67)
+ {const nb=list.filter(x=>x.n!=null),cnt={};nb.forEach((x,k)=>{const c=x.n-k;cnt[c]=(cnt[c]||0)+1});
+  const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
+  if(best&&nb.length>=3&&best[1]>=nb.length*.6){const c=+best[0];nb.forEach((x,k)=>{if(x.n!==k+c)x.n=k+c})}}
  finishList(p,list,total,' · griglia '+gb.rows.length+'×'+Math.round(cells.length/gb.rows.length)+' · una vignetta alla volta');
  return true}
 async function extractPage(p){
