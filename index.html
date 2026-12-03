@@ -575,8 +575,8 @@ function normBox(b,iw,ih,yx){
  const cl=v=>Math.max(0,Math.min(1,v));[x0,y0,x1,y1]=[cl(x0),cl(y0),cl(x1),cl(y1)];
  return(x1-x0<.05||y1-y0<.015)?null:[x0,y0,x1,y1]}
 function finishList(p,list,total,how){
-  // distanze messe in "km" ma non crescenti: sono parziali
-  if(list.every(x=>x.partial==null)){const ks=list.map(x=>x.km).filter(v=>v!=null);if(ks.length>1&&ks.some((v,i)=>i&&v<ks[i-1]))list.forEach(x=>{x.partial=x.km;x.km=null})}
+  // distanze messe in "km" ma non crescenti: sono parziali (anche se altre righe hanno già "partial")
+  {const ko=list.filter(x=>x.partial==null&&x.km!=null);if(ko.length>1&&ko.some((x,i)=>i&&x.km<ko[i-1].km-1e-9))ko.forEach(x=>{x.partial=x.km;x.km=null})}
   const ns=list.map(x=>x.n).filter(v=>v!=null);
   if(ns.length>=list.length*.6&&new Set(ns).size===ns.length){let ln=-1e9;list=list.map((x,i)=>{const k=x.n??ln+.5;if(x.n!=null)ln=x.n;else ln=k;return[x,k,i]}).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(a=>a[0])}
   placeNotes(p,list);fillKm(ed.notes);
