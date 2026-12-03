@@ -574,6 +574,16 @@ function normBox(b,iw,ih,yx){
  let[x0,y0,x1,y1]=[a[0]/sx,a[1]/sy,a[2]/sx,a[3]/sy];if(x1<x0)[x0,x1]=[x1,x0];if(y1<y0)[y0,y1]=[y1,y0];
  const cl=v=>Math.max(0,Math.min(1,v));[x0,y0,x1,y1]=[cl(x0),cl(y0),cl(x1),cl(y1)];
  return(x1-x0<.05||y1-y0<.015)?null:[x0,y0,x1,y1]}
+function finishList(p,list,total,how){
+  // distanze messe in "km" ma non crescenti: sono parziali
+  if(list.every(x=>x.partial==null)){const ks=list.map(x=>x.km).filter(v=>v!=null);if(ks.length>1&&ks.some((v,i)=>i&&v<ks[i-1]))list.forEach(x=>{x.partial=x.km;x.km=null})}
+  const ns=list.map(x=>x.n).filter(v=>v!=null);
+  if(ns.length>=list.length*.6&&new Set(ns).size===ns.length){let ln=-1e9;list=list.map((x,i)=>{const k=x.n??ln+.5;if(x.n!=null)ln=x.n;else ln=k;return[x,k,i]}).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(a=>a[0])}
+  placeNotes(p,list);fillKm(ed.notes);
+  const sum=list.reduce((t,x)=>t+(x.partial||0),0);
+  p.status='estratta';p.err=list.length+' caselle'+how+(total!=null?(Math.abs(sum-total)<.006?' · somma '+fmt(sum,3)+' ✓':' · ⚠ somma parziali '+fmt(sum,3)+', totale letto '+fmt(total,3)+': verifica'):'');
+  return list.length;
+}
 async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
  rows=rows.filter(x=>x&&(num(x.km)!=null||num(x.partial)!=null||(String(x.text??'').trim()&&!/^(casella\s+)?vuota\.?$|^empty$|^vuoto$/i.test(String(x.text).trim()))));
  if(!rows.length)throw new Error('nessuna casella trovata');
@@ -592,13 +602,7 @@ async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
   if(!boxes){boxes=rows.map(x=>normBox(x.box,iw,ih,yx));if(boxes.filter(Boolean).length<rows.length/2){const k=rows.length;boxes=rows.map((_,i)=>[0,i/k,1,(i+1)/k])}}
   const imgs=await cropAll(p.blob,boxes,angle);
   let list=rows.map((x,i)=>({n:num(x.n),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text??'').slice(0,300),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),img:imgs[i]}));
-  // distanze messe in "km" ma non crescenti: sono parziali
-  if(list.every(x=>x.partial==null)){const ks=list.map(x=>x.km).filter(v=>v!=null);if(ks.length>1&&ks.some((v,i)=>i&&v<ks[i-1]))list.forEach(x=>{x.partial=x.km;x.km=null})}
-  const ns=list.map(x=>x.n).filter(v=>v!=null);
-  if(ns.length>=list.length*.6&&new Set(ns).size===ns.length){let ln=-1e9;list=list.map((x,i)=>{const k=x.n??ln+.5;if(x.n!=null)ln=x.n;else ln=k;return[x,k,i]}).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(a=>a[0])}
-  placeNotes(p,list);fillKm(ed.notes);
-  const sum=list.reduce((t,x)=>t+(x.partial||0),0);
-  p.status='estratta';p.err=list.length+' caselle'+how+(total!=null?(Math.abs(sum-total)<.006?' · somma '+fmt(sum,3)+' ✓':' · ⚠ somma parziali '+fmt(sum,3)+', totale letto '+fmt(total,3)+': verifica'):'');return list.length;
+  return finishList(p,list,total,how);
 }
 async function importJson(p){
  const d=$('#jdlg'),t=$('#jTxt');t.value='';$('#jErr').textContent='';d.showModal();
@@ -606,6 +610,48 @@ async function importJson(p){
  $('#jNo').onclick=()=>d.close();
  $('#jOk').onclick=async()=>{try{const {rows,total}=parseJSON(t.value);const bmp=await createImageBitmap(p.blob);const w=bmp.width,h=bmp.height;bmp.close?.();const k=await applyRows(p,rows,total,w,h,$('#jYx').checked);d.close();renderEd();saveEd();toast('Importate '+k+' caselle')}catch(e){$('#jErr').textContent='Errore: '+e.message}};
 }
+// ---------- lettura una vignetta alla volta (modelli piccoli: Gemini Nano) ----------
+const CELL_PROMPT=`Leggi UNA sola casella (vignetta) di un roadbook per fuoristrada.
+Rispondi SOLO con JSON su una riga, senza altro testo:
+{"n":numero o null,"partial":numero o null,"km":numero o null,"cap":intero o null,"text":"...","danger":0-3}
+- n: il numero stampato nel riquadrino in alto a sinistra, senza zeri iniziali (es. 061 -> 61); null se manca.
+- partial: la distanza scritta vicino a "km." (es. 0,752 -> 0.752). Se ci sono due distanze, la minore è partial e la maggiore è km.
+- text: breve descrizione in italiano della manovra indicata dalla freccia (dritto, destra, sinistra, al bivio, rotonda, tornante, precedenza, stop) più le scritte e i nomi sui cartelli presenti.
+- danger: quanti punti esclamativi (!) ci sono; 1 anche per scritte ADAGIO o PERICOLO; altrimenti 0.
+Se la casella è vuota rispondi {"vuota":true}.`;
+const TOTAL_PROMPT=`Questa è la parte bassa di una pagina di roadbook. Se c'è un numero con i decimali (il totale in km della pagina, es. 12,980), rispondi SOLO {"total":12.98}. Se non c'è, rispondi {"total":null}. Ignora il numero di pagina.`;
+const blobToDataUrl=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function parseOne(t){
+ t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'').replace(/(:\s*-?\d+),(\d+)/g,'$1.$2').replace(/,\s*([}\]])/g,'$1').replace(/(:\s*-?)0+(\d)/g,'$1$2');
+ const a=t.indexOf('{'),b=t.lastIndexOf('}');
+ if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch(e){}}
+ const g=k=>{const m=t.match(new RegExp('"'+k+'"\\s*:\\s*"?([^",}]*)'));return m?m[1].trim():null};
+ if(/"vuota"\s*:\s*true/.test(t))return{vuota:true};
+ const o={n:g('n'),partial:g('partial'),km:g('km'),cap:g('cap'),text:g('text'),danger:g('danger')};
+ return Object.values(o).some(v=>v!=null&&v!==''&&v!=='null')?o:null}
+async function extractByCells(p,gen){
+ const g=await detectGrid(p.blob);if(!g)return false;
+ let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
+ if(1-last.y1>h*.9)gb=gridBoxes(g,true); // ultima riga senza linea inferiore (bordo del foglio)
+ const cells=gb.cells;if(cells.length<2)return false;
+ const imgs=await cropAll(p.blob,cells,g.angle),list=[],raw=[];
+ for(let i=0;i<imgs.length;i++){
+  p.status='vignetta '+(i+1)+'/'+imgs.length;renderEd();
+  let txt=null;for(let t=0;t<2&&txt==null;t++){try{txt=await gen(await blobToDataUrl(imgs[i]),CELL_PROMPT,'Leggi questa casella.')}catch(e){if(t)throw e;await sleep(1500)}}
+  raw.push('#'+(i+1)+' '+String(txt).trim());
+  const o=parseOne(txt);if(!o||o.vuota)continue;
+  let partial=num(o.partial),km=num(o.km);const text=String(o.text??'').replace(/^null$/,'').slice(0,300);
+  if(partial==null&&km==null){const m=text.match(/km\.?\s*(\d+[.,]\d+)/i);if(m)partial=num(m[1])}
+  const n=num(o.n);if(n==null&&partial==null&&km==null&&text.length<25)continue; // solo un cartello o rumore
+  list.push({n,km,partial,cap:num(o.cap),text,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:imgs[i]});
+ }
+ let total=null;
+ if(1-gb.rows[gb.rows.length-1][3]>.02){try{const [foot]=await cropAll(p.blob,[[0,gb.rows[gb.rows.length-1][3],.6,1]],g.angle);const tt=await gen(await blobToDataUrl(foot),TOTAL_PROMPT,'Leggi il totale.');raw.push('totale: '+String(tt).trim());const o=parseOne(tt);const v=num(o?.total);if(v!=null&&v>0&&v<1000&&String(o.total).match(/[.,]\d/))total=v}catch(e){}}
+ p.raw=raw.join('\n').slice(0,20000);
+ if(!list.length)throw new Error('nessuna casella letta');
+ finishList(p,list,total,' · griglia '+gb.rows.length+'×'+Math.round(cells.length/gb.rows.length)+' · una vignetta alla volta');
+ return true}
 async function extractPage(p){
  const useNano=!!(Nano&&S.engine==='nano');
  if(!useNano&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
@@ -616,6 +662,8 @@ async function extractPage(p){
   let text;
   if(useNano){
    p.status='Gemini Nano…';renderEd();await nanoReady();
+   const gen=async(img,sys,pr)=>{const r=await Nano.generate({system:sys,prompt:pr,image:img,maxOutputTokens:256});return r.text||''};
+   if(await extractByCells(p,gen)){renderEd();saveEd();return}
    const g=await Nano.generate({system:PROMPT,prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
    text=g.text;p.raw=String(text||'').slice(0,20000);p.finish=g.finishReason||'';if(!text)throw new Error('risposta vuota da Gemini Nano');
   }else{
