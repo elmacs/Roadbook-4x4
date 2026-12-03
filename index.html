@@ -421,7 +421,7 @@ $('#edNotes').addEventListener('change',e=>{const f=e.target.dataset.f;if(!f)ret
 $('#edNotes').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.ne').dataset.i,a=b.dataset.a,n=ed.notes;
  if(a==='nx')n.splice(i,1);else if(a==='nu'&&i>0)[n[i-1],n[i]]=[n[i],n[i-1]];else if(a==='nd'&&i<n.length-1)[n[i+1],n[i]]=[n[i],n[i+1]];else return;renderEdNotes();saveEd()});
 $('#edAdd').onclick=()=>{const l=ed.notes[ed.notes.length-1];ed.notes.push({id:uid(),page:null,n:l&&l.n!=null?+l.n+1:ed.notes.length+1,km:null,partial:null,cap:null,text:'',danger:0,img:null});renderEdNotes();saveEd();const ne=$('#edNotes').lastElementChild;ne?.scrollIntoView({block:'center'})};
-function fillKm(ns){let prev=null;ns.forEach((x,i)=>{if(x.km==null&&x.partial!=null&&(prev!=null||i===0))x.km=+((prev??0)+x.partial).toFixed(3);else if(x.km==null&&x.partial==null&&prev!=null&&x.text)x.km=prev;if(x.km!=null&&x.partial==null&&prev!=null)x.partial=+(x.km-prev).toFixed(3);if(x.km!=null)prev=x.km})}
+function fillKm(ns){let prev=null;ns.forEach((x,i)=>{if(x.km==null&&x.partial==null&&prev==null&&i===0){x.km=0;x.partial=0}if(x.km==null&&x.partial!=null)x.km=+((prev??0)+x.partial).toFixed(3);else if(x.km==null&&x.partial==null&&prev!=null&&x.text)x.km=prev;if(x.km!=null&&x.partial==null&&prev!=null)x.partial=+(x.km-prev).toFixed(3);if(x.km!=null)prev=x.km})}
 $('#edPart').onclick=()=>{fillKm(ed.notes);renderEdNotes();saveEd();toast('Km e parziali completati')};
 $('#edSort').onclick=()=>{ed.notes.sort((a,b)=>(a.km??1e9)-(b.km??1e9));renderEdNotes();saveEd()};
 async function addFiles(files){
@@ -519,10 +519,10 @@ async function detectGrid(blob){
 function gridBoxes(g,extra){const bs=g.bands.slice();if(extra&&bs.length){const l=bs[bs.length-1],h=bs.reduce((t,b)=>t+b.y1-b.y0,0)/bs.length;if(l.y1+h*.9<=1)bs.push({...l,y0:l.y1,y1:Math.min(1,l.y1+h)})}
  const cells=[],rows=[];for(const b of bs){rows.push([b.x0,b.y0,b.x1,b.y1]);for(const c of b.cells)cells.push([c[0],b.y0,c[1],b.y1])}return{cells,rows}}
 window.__rbGrid={detectGrid,gridBoxes};
-async function cropAll(blob,boxes,angle=0){
+async function cropAll(blob,boxes,angle=0,pad=.012){
  const bmp=angle?await rotatedCanvas(blob,angle,0):await createImageBitmap(blob),W=bmp.width,H=bmp.height,out=[];
  for(const bx of boxes){if(!bx){out.push(null);continue}
-  const pad=.012,x0=Math.max(0,bx[0]-pad)*W,y0=Math.max(0,bx[1]-pad)*H,x1=Math.min(1,bx[2]+pad)*W,y1=Math.min(1,bx[3]+pad)*H;
+  const x0=Math.max(0,bx[0]-pad)*W,y0=Math.max(0,bx[1]-pad)*H,x1=Math.min(1,bx[2]+pad)*W,y1=Math.min(1,bx[3]+pad)*H;
   const sw=x1-x0,sh=y1-y0,s=Math.min(1,1000/sw),c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*s));c.height=Math.max(1,Math.round(sh*s));
   c.getContext('2d').drawImage(bmp,x0,y0,sw,sh,0,0,c.width,c.height);out.push(await toBlob(c,'image/jpeg',.82))}
  bmp.close?.();return out}
@@ -600,7 +600,7 @@ async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
    if(ok){rows=rw.slice(0,cand.length);boxes=rows.map((_,i)=>cand[i]);angle=g.angle;how=' · griglia '+(useCells?rb.length+'×'+Math.round(cells.length/rb.length):rb.length+' righe')}
   }
   if(!boxes){boxes=rows.map(x=>normBox(x.box,iw,ih,yx));if(boxes.filter(Boolean).length<rows.length/2){const k=rows.length;boxes=rows.map((_,i)=>[0,i/k,1,(i+1)/k])}}
-  const imgs=await cropAll(p.blob,boxes,angle);
+  const imgs=await cropAll(p.blob,boxes,angle,how?-.004:.012);
   let list=rows.map((x,i)=>({n:num(x.n),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text??'').slice(0,300),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),img:imgs[i]}));
   return finishList(p,list,total,how);
 }
@@ -636,7 +636,7 @@ async function extractByCells(p,gen){
  let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
  if(1-last.y1>h*.9)gb=gridBoxes(g,true); // ultima riga senza linea inferiore (bordo del foglio)
  const cells=gb.cells;if(cells.length<2)return false;
- const imgs=await cropAll(p.blob,cells,g.angle),list=[],raw=[];
+ const imgs=await cropAll(p.blob,cells,g.angle,-.004),list=[],raw=[];
  for(let i=0;i<imgs.length;i++){
   p.status='vignetta '+(i+1)+'/'+imgs.length;renderEd();
   let txt=null;for(let t=0;t<2&&txt==null;t++){try{txt=await gen(await blobToDataUrl(imgs[i]),CELL_PROMPT,'Leggi questa casella.')}catch(e){if(t)throw e;await sleep(1500)}}
