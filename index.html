@@ -186,6 +186,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
  <div class="scrollv">
   <div class="card">
    <h2 style="margin-top:0">Estrazione</h2>
+   <p id="sNanoWeb" class="hint" hidden>Gemini Nano sul telefono è disponibile solo nell'app Android (APK), non in questa versione web.</p>
    <div id="sNanoBox" hidden>
     <label>Motore<select id="sEngine"><option value="nano">Gemini Nano sul telefono (offline)</option><option value="api">API compatibile OpenAI (vLLM, Gemini…)</option></select></label>
     <div class="row" style="margin:8px 0"><span id="sNanoT" class="hint" style="flex:1"></span><button id="sNanoDl" type="button" hidden>Scarica modello</button></div>
@@ -203,6 +204,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <label>Precisione GPS minima (m)<input id="sAcc" type="number" step="1" inputmode="numeric"></label>
    <label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink)"><input id="sSync" type="checkbox" style="width:24px;height:24px"> Allinea il trip al km della nota quando confermo</label>
   </div>
+  <p class="hint" id="appVer"></p>
   <p class="hint">Tasti (telecomando Bluetooth/tastiera): ▶ / ↓ / PagGiù = nota successiva · ◀ / ↑ / PagSu = precedente · Invio / Spazio = conferma · + / − = trip ±10 m.</p>
  </div>
 </section>
@@ -234,6 +236,7 @@ const KEYS={next:['ArrowRight','ArrowDown','PageDown','MediaTrackNext'],prev:['A
 const CDN={leafJs:'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',leafCss:'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',pdf:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',pdfW:'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'};
 const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const APPVER='__APP_VERSION__';
 const plug=n=>NATIVE&&Capacitor.registerPlugin?Capacitor.registerPlugin(n):null;
 const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
@@ -546,9 +549,9 @@ async function nanoStatusUi(){
 $('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
 
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!Nano;nanoStatusUi();show('set')}
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!Nano;$('#sNanoWeb').hidden=!!Nano;$('#appVer').textContent=NATIVE?'App Android v'+APPVER:'Versione web (PWA)';nanoStatusUi();show('set')}
 $('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api'};DB.put('kv',S,'settings').catch(()=>{})});
-$('#sTest').onclick=async()=>{const o=$('#sTestR');o.textContent='…';try{const r=await fetch($('#sApi').value.trim().replace(/\/+$/,'')+'/models',{headers:$('#sToken').value.trim()?{Authorization:'Bearer '+$('#sToken').value.trim()}:{}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+$('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const r=await fetch($('#sApi').value.trim().replace(/\/+$/,'')+'/models',{headers:$('#sToken').value.trim()?{Authorization:'Bearer '+$('#sToken').value.trim()}:{}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));
  const sel=$('#sModelSel');sel.innerHTML='<option value="">— '+ids.length+' modelli —</option>'+ids.map(i=>'<option value="'+esc(i)+'"'+(i===$('#sModel').value?' selected':'')+'>'+esc(i)+'</option>').join('');$('#sModelL').hidden=!ids.length;o.textContent='OK: '+ids.length+' modelli';}catch(e){o.textContent='Errore: '+(e.message.includes('fetch')?'rete o CORS':e.message)}};
 $('#sModelSel').onchange=e=>{if(e.target.value){$('#sModel').value=e.target.value;$('#sModel').dispatchEvent(new Event('change',{bubbles:true}))}};

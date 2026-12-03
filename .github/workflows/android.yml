@@ -29,6 +29,8 @@ jobs:
         run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
 
       - name: Dipendenze e sincronizzazione Capacitor
+        env:
+          RB_VERSION_CODE: ${{ github.run_number }}
         run: |
           npm ci
           npm run sync
