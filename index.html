@@ -188,7 +188,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <h2 style="margin-top:0">Estrazione</h2>
    <p id="sNanoWeb" class="hint" hidden>Gemini Nano sul telefono è disponibile solo nell'app Android (APK), non in questa versione web.</p>
    <div id="sNanoBox" hidden>
-    <label>Motore<select id="sEngine"><option value="nano">Gemini Nano sul telefono (offline)</option><option value="api">API compatibile OpenAI (vLLM, Gemini…)</option></select></label>
+    <label>Motore<select id="sEngine"><option value="ocr">OCR sul telefono (consigliato, offline)</option><option value="nano">Gemini Nano sul telefono (offline)</option><option value="api">API compatibile OpenAI (vLLM, Gemini…)</option></select></label>
     <div class="row" style="margin:8px 0"><span id="sNanoT" class="hint" style="flex:1"></span><button id="sNanoDl" type="button" hidden>Scarica modello</button></div>
    </div>
    <label>URL base<input id="sApi" placeholder="https://llm.esempio.it/v1" inputmode="url"></label>
@@ -239,7 +239,7 @@ const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const APPVER='__APP_VERSION__';
 const plug=n=>{if(!NATIVE)return null;try{if(Capacitor.isPluginAvailable&&!Capacitor.isPluginAvailable(n))return null;return Capacitor.registerPlugin?Capacitor.registerPlugin(n):(Capacitor.Plugins&&Capacitor.Plugins[n])||null}catch(e){return null}};
-const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano');
+const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
 const blobUrls=new WeakMap();
@@ -631,6 +631,53 @@ function parseOne(t){
  if(/"vuota"\s*:\s*true/.test(t))return{vuota:true};
  const o={n:g('n'),partial:g('partial'),km:g('km'),cap:g('cap'),text:g('text'),danger:g('danger')};
  return Object.values(o).some(v=>v!=null&&v!==''&&v!=='null')?o:null}
+// numerazione consecutiva nella pagina: corregge i numeri letti male (es. 061 letto 67)
+function fixNumbering(list){const nb=list.filter(x=>x.n!=null),cnt={};nb.forEach((x,k)=>{const c=x.n-k;cnt[c]=(cnt[c]||0)+1});
+ const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
+ if(best&&nb.length>=3&&best[1]>=nb.length*.6){const c=+best[0];nb.forEach((x,k)=>{if(x.n!==k+c)x.n=k+c})}}
+// ---------- OCR sul dispositivo (ML Kit) ----------
+const DIST_RE=/^(?:km\.?)?\s*(\d{1,3})\s*[.,]\s*(\d{3})$/i;
+function cellFromLines(ls){
+ // ls: righe con coordinate relative alla casella (rx,ry centro, 0-1), ordinate dall'alto
+ let n=null;const nums=[],texts=[];let danger=0;
+ for(const l of ls){const t=l.text.trim();if(!t)continue;
+  if(/^km\.?$/i.test(t))continue;
+  const mN=t.match(/^0*(\d{1,3})$/);if(mN&&n==null&&l.ry<.35&&l.rx<.5){n=+mN[1];continue}
+  const md=t.replace(/\s+/g,' ').match(DIST_RE);if(md){nums.push(+(md[1]+'.'+md[2]));continue}
+  if(/^!{1,3}$/.test(t)){danger=Math.max(danger,t.length);continue}
+  if(/ADAGIO|PERICOL|ATTENZIONE/i.test(t))danger=Math.max(danger,1);
+  if(t.replace(/[^A-Za-zÀ-ÿ]/g,'').length>=2)texts.push(t.replace(/^km\.?\s*/i,''));
+ }
+ nums.sort((a,b)=>a-b);
+ return{n,partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,300),danger}}
+async function extractByOcr(p){
+ const g=await detectGrid(p.blob);if(!g)throw new Error('griglia non trovata: usa "Dividi" o un altro motore');
+ let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
+ if(1-last.y1>h*.9)gb=gridBoxes(g,true);
+ p.status='OCR…';renderEd();
+ const c=await rotatedCanvas(p.blob,g.angle,2400),r=await Ocr.recognize({image:c.toDataURL('image/jpeg',.92)});
+ const W=r.width||c.width,H=r.height||c.height;
+ const lines=(r.lines||[]).map(l=>({text:String(l.text||''),cx:(l.x0+l.x1)/2/W,cy:(l.y0+l.y1)/2/H,y0:l.y0/H}));
+ p.raw=lines.map(l=>(l.cx.toFixed(3)+','+l.cy.toFixed(3)+' '+l.text)).join('\n').slice(0,20000);
+ const inBox=(l,b)=>l.cx>=b[0]&&l.cx<=b[2]&&l.cy>=b[1]&&l.cy<=b[3];
+ const rel=(l,b)=>({...l,rx:(l.cx-b[0])/(b[2]-b[0]),ry:(l.cy-b[1])/(b[3]-b[1])});
+ const pick=b=>lines.filter(l=>inBox(l,b)).map(l=>rel(l,b)).sort((a,b2)=>a.cy-b2.cy||a.cx-b2.cx);
+ // formato rally (righe divise in colonne distanza|tulipano|note): una sola distanza per riga
+ const rowsB=gb.rows,cellsPerRow=Math.round(gb.cells.length/rowsB.length);
+ let units=gb.cells;
+ if(cellsPerRow>1){const oneDist=rowsB.filter(rb=>gb.cells.filter(cb=>cb[1]===rb[1]&&pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length===1).length;
+  if(oneDist>=rowsB.length*.6&&gb.cells.filter(cb=>pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length<=rowsB.length)units=rowsB}
+ const imgs=await cropAll(p.blob,units,g.angle,-.004),list=[];
+ units.forEach((b,i)=>{const ls=pick(b);if(!ls.length)return;const o=cellFromLines(ls);
+  if(o.n==null&&o.partial==null&&o.km==null&&o.text.length<25)return;
+  list.push({...o,cap:null,img:imgs[i]})});
+ if(!list.length)throw new Error('nessuna casella letta');
+ fixNumbering(list);
+ // totale a piè di pagina: numero con decimali sotto la griglia
+ const bottom=rowsB[rowsB.length-1][3];let total=null;
+ for(const l of lines.filter(l=>l.cy>bottom).sort((a,b)=>a.cx-b.cx)){const m=l.text.trim().match(DIST_RE);if(m){total=+(m[1]+'.'+m[2]);break}}
+ finishList(p,list,total,' · griglia '+rowsB.length+'×'+(units===rowsB?1:cellsPerRow)+' · OCR');
+ return true}
 async function extractByCells(p,gen){
  const g=await detectGrid(p.blob);if(!g)return false;
  let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
@@ -659,13 +706,12 @@ async function extractByCells(p,gen){
  if(1-gb.rows[gb.rows.length-1][3]>.02){try{const [foot]=await cropAll(p.blob,[[0,gb.rows[gb.rows.length-1][3],.6,1]],g.angle);const tt=await gen(await blobToDataUrl(foot),TOTAL_PROMPT,'Leggi il totale.');raw.push('totale: '+String(tt).trim());const o=parseOne(tt);const v=num(o?.total);if(v!=null&&v>0&&v<1000&&String(o.total).match(/[.,]\d/))total=v}catch(e){}}
  p.raw=raw.join('\n').slice(0,20000);
  if(!list.length)throw new Error('nessuna casella letta');
- // numerazione consecutiva nella pagina: corregge i numeri letti male (es. 061 letto 67)
- {const nb=list.filter(x=>x.n!=null),cnt={};nb.forEach((x,k)=>{const c=x.n-k;cnt[c]=(cnt[c]||0)+1});
-  const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
-  if(best&&nb.length>=3&&best[1]>=nb.length*.6){const c=+best[0];nb.forEach((x,k)=>{if(x.n!==k+c)x.n=k+c})}}
+ fixNumbering(list);
  finishList(p,list,total,' · griglia '+gb.rows.length+'×'+Math.round(cells.length/gb.rows.length)+' · una vignetta alla volta');
  return true}
 async function extractPage(p){
+ const useOcr=!!(Ocr&&S.engine==='ocr');
+ if(useOcr){p.status='estrazione…';p.err='';renderEd();try{await extractByOcr(p)}catch(err){p.status='errore';p.err=err.message||String(err)}renderEd();saveEd();return}
  const useNano=!!(Nano&&S.engine==='nano');
  if(!useNano&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
  p.status='estrazione…';p.err='';renderEd();
@@ -712,7 +758,7 @@ async function nanoStatusUi(){
 $('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
 
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!Nano;$('#sNanoWeb').hidden=!!Nano;$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['Gemini Nano',Nano],['Condivisione',SH&&FS]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
 $('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api'};DB.put('kv',S,'settings').catch(()=>{})});
 $('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const r=await fetch($('#sApi').value.trim().replace(/\/+$/,'')+'/models',{headers:$('#sToken').value.trim()?{Authorization:'Bearer '+$('#sToken').value.trim()}:{}});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));

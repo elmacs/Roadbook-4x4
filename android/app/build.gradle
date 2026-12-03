@@ -56,6 +56,8 @@ dependencies {
     implementation project(':capacitor-android')
     // Gemini Nano sul dispositivo (ML Kit GenAI Prompt API)
     implementation 'com.google.mlkit:genai-prompt:1.0.0-beta5'
+    // OCR sul dispositivo (modello latino incluso nell'APK)
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
