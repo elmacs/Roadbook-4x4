@@ -24,5 +24,6 @@ for (const [from, to] of Object.entries(map)) {
   if (!html.includes(from)) throw new Error('URL CDN non trovato in index.html: ' + from);
   html = html.replaceAll(from, to);
 }
+html = html.replace("'__APP_VERSION__'", JSON.stringify(process.env.RB_VERSION_CODE ? '1.0.' + process.env.RB_VERSION_CODE : 'dev'));
 writeFileSync(`${out}/index.html`, html);
 console.log('www/ pronto');
