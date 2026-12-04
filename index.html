@@ -384,8 +384,8 @@ function renderList(){
  const n=notes(),L=$('#list');
  if(!book){L.innerHTML='<li class="empty" style="border:0;background:none">Nessun roadbook caricato.<br><button class="pri" id="eNew">+ Crea roadbook</button></li>';$('#eNew').onclick=()=>openEditor();return}
  if(!n.length){L.innerHTML='<li class="empty" style="border:0;background:none">Il roadbook non ha ancora note.<br><button class="pri" id="eEd">Modifica roadbook</button></li>';$('#eEd').onclick=()=>openEditor(book.id);return}
- L.innerHTML=n.map((x,i)=>{const dg=x.danger>0?'<span class="dg">'+'!'.repeat(Math.min(3,x.danger))+'</span>':'';
-  return '<li data-i="'+i+'" class="'+(i<st.idx?'done':i===st.idx?'cur':'')+'"><div class="nh"><b>'+(x.n!=null?esc(x.n):'·')+'</b><span class="km">'+fmt(x.km)+'</span>'+(x.partial!=null?'<span style="color:var(--dim)">+'+fmt(x.partial)+'</span>':'')+(x.cap!=null?'<span>'+esc(Math.round(x.cap))+'°</span>':'')+dg+'<span class="rem" id="r'+i+'"></span></div>'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+(x.text?'<p>'+esc(x.text)+'</p>':'')+'</li>'}).join('')+
+ const labs=noteLabels(n);L.innerHTML=n.map((x,i)=>{const dg=x.danger>0?'<span class="dg">'+'!'.repeat(Math.min(3,x.danger))+'</span>':'';
+  return '<li data-i="'+i+'" class="'+(i<st.idx?'done':i===st.idx?'cur':'')+'"><div class="nh"><b>'+esc(x.n!=null?x.n:(labs[i]||'·'))+'</b><span class="km">'+fmt(x.km)+'</span>'+(x.partial!=null?'<span style="color:var(--dim)">+'+fmt(x.partial)+'</span>':'')+(x.cap!=null?'<span>'+esc(Math.round(x.cap))+'°</span>':'')+dg+'<span class="rem" id="r'+i+'"></span></div>'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+(x.text?'<p>'+esc(x.text)+'</p>':'')+'</li>'}).join('')+
   '<li data-i="'+n.length+'" class="'+(st.idx>=n.length?'cur':'')+'"><div class="nh"><b>■</b><span>Fine roadbook</span></div></li>';
 }
 function scrollCur(smooth=true){const L=$('#list'),e=L.querySelector('li[data-i="'+st.idx+'"]');if(!e)return;const prev=e.previousElementSibling;const off=prev?Math.min(70,prev.offsetHeight*.35):8;L.scrollTo({top:Math.max(0,e.offsetTop-off),behavior:smooth?'smooth':'auto'})}
@@ -397,7 +397,7 @@ function confirmNote(){
  if(track&&lastFix){mark={la:lastFix.la,lo:lastFix.lo,n:x.n??st.idx+1,t:Date.now(),km:+st.odo.toFixed(3)};track.marks.push(mark);dirtyTrk=true}
  st.idx++;try{navigator.vibrate?.(60)}catch(e){}
  renderList();render();scrollCur();saveSoon();voiceAnnounce('confirm');
- toast('Nota '+(x.n??undo.idx+1)+' confermata','Annulla',()=>{st.idx=undo.idx;st.odo=undo.odo;if(mark){const k=track.marks.indexOf(mark);if(k>=0)track.marks.splice(k,1);dirtyTrk=true}renderList();render();scrollCur();saveSoon()});
+ toast('Nota '+(x.n??labelOf(notes(),undo.idx)??undo.idx+1)+' confermata','Annulla',()=>{st.idx=undo.idx;st.odo=undo.odo;if(mark){const k=track.marks.indexOf(mark);if(k>=0)track.marks.splice(k,1);dirtyTrk=true}renderList();render();scrollCur();saveSoon()});
 }
 function adj(d){st.odo=Math.round((st.odo+d)*1000)/1000;render();saveSoon()}
 function hold(el,fn){let t1,t2;const stop=()=>{clearTimeout(t1);clearInterval(t2)};el.addEventListener('pointerdown',e=>{e.preventDefault();fn();t1=setTimeout(()=>t2=setInterval(fn,80),450)});['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,stop));el.addEventListener('contextmenu',e=>e.preventDefault())}
@@ -412,13 +412,29 @@ addEventListener('keydown',e=>{
  if(KEYS.next.includes(k))go(1);else if(KEYS.prev.includes(k))go(-1);else if(KEYS.ok.includes(k))confirmNote();else if(KEYS.plus.includes(k))adj(.01);else if(KEYS.minus.includes(k))adj(-.01);else return;
  e.preventDefault()});
 
+// ---------- etichette e testo di riserva ----------
+// vignette senza numero: numero precedente + lettera (66.a, 66.b); senza precedenti, a ritroso dal successivo (66.z prima della 67)
+function noteLabels(ns){const out=ns.map(x=>num(x?.n)!=null?String(num(x.n)):null);
+ for(let i=0;i<ns.length;i++){if(out[i]!=null)continue;let j=i;while(j<ns.length&&out[j]==null&&num(ns[j]?.n)==null)j++;
+  let p=-1;for(let k=i-1;k>=0;k--)if(num(ns[k]?.n)!=null){p=num(ns[k].n);break}
+  if(p>=0){for(let k=i;k<j;k++)out[k]=p+'.'+String.fromCharCode(97+Math.min(25,k-i))}
+  else{const nx=j<ns.length?num(ns[j].n):null;const base=nx!=null?nx-1:0;for(let k=j-1;k>=i;k--)out[k]=base+'.'+String.fromCharCode(122-Math.min(25,j-1-k))}
+  i=j-1}
+ return out}
+const labelOf=(ns,i)=>noteLabels(ns)[i];
+const labKey=v=>{const m=String(v??'').trim().toLowerCase().match(/^0*(\d+)(?:\s*[.,]\s*([a-z]))?$/);return m?String(+m[1])+(m[2]?'.'+m[2]:''):null};
+const pad3=l=>{const [a,b]=String(l).split('.');return a.padStart(3,'0')+(b?'.'+b:'')};
+const LOOK='GUARDA LA VIGNETTA';
+// testo utile: almeno una parola di 4 lettere o DX/SX, dopo aver tolto telefoni e numeri
+function meaningful(t){const c=String(t||'').replace(/\+?\d[\d\s\-\/.]{6,}\w*/g,' ').replace(/\d+[.,]?\d*/g,' ');return /[A-Za-zÀ-ÿ]{4,}/.test(c)||/\b(dx|sx|DX|SX)\b/.test(c)}
+function fillLook(list){for(const x of list)if(!meaningful(x.text))x.text=LOOK}
 // ---------- guida vocale ----------
 // Frasi brevi in italiano; il preavviso cresce con la velocità perché la frase finisca prima del punto.
 const VS={idx:-1,pre:false,pre2:false,now:false,preFor:-1,busy:false,queued:null,gen:0};
-function spokenText(x){let t=String(x?.text||'').replace(/↳|\(LLM\)/g,'').replace(/\bDX\b/g,'destra').replace(/\bSX\b/g,'sinistra').replace(/\bkm\.?\s*/gi,'').replace(/\s+/g,' ').trim();
+function spokenText(x){let t=String(x?.text||'').replace(LOOK,'guarda la vignetta').replace(/↳|\(LLM\)/g,'').replace(/\bDX\b/g,'destra').replace(/\bSX\b/g,'sinistra').replace(/\bkm\.?\s*/gi,'').replace(/\s+/g,' ').trim();
  return t.replace(/^[,;.\s]+|[,;\s]+$/g,'')}
 function shortText(x){const t=spokenText(x);const c=t.split(/[;,.(]/)[0].trim();const w=c.split(' ');return w.length>7?w.slice(0,7).join(' '):c}
-function noteLabel(x,i){return x?.n!=null?'nota '+x.n:'nota '+(i+1)}
+function noteLabel(x,i){return 'nota '+(x?.n!=null?x.n:String(labelOf(notes(),i)||i+1).replace('.',' '))}
 function distWords(m){if(m>=1000){const k=Math.round(m/100)/10;return String(k).replace('.',',')+(k===1?' chilometro':' chilometri')}const r=m>=200?Math.round(m/50)*50:Math.max(10,Math.round(m/10)*10);return r+' metri'}
 const sayDur=t=>String(t).split(/\s+/).filter(Boolean).length/2.5+.6; // secondi
 const vSpeed=()=>Math.max(3,(running&&spd!=null?spd:30)/3.6); // m/s (minimo ~11 km/h)
@@ -510,8 +526,8 @@ function renderEd(){
 }
 function renderEdNotes(){
  $('#edCount').textContent='('+ed.notes.length+')';
- $('#edNotes').innerHTML=ed.notes.map((x,i)=>'<div class="ne" data-i="'+i+'">'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+
-  '<div class="ng"><label>N°<input data-f="n" value="'+esc(x.n??'')+'" inputmode="numeric"></label><label>Km<input data-f="km" value="'+esc(x.km??'')+'" inputmode="decimal"></label><label>Parz.<input data-f="partial" value="'+esc(x.partial??'')+'" inputmode="decimal"></label><label>CAP<input data-f="cap" value="'+esc(x.cap??'')+'" inputmode="numeric"></label><label>Peric.<select data-f="danger">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+((x.danger||0)===v?' selected':'')+'>'+(v?'!'.repeat(v):'—')+'</option>').join('')+'</select></label></div>'+
+ const labs=noteLabels(ed.notes);$('#edNotes').innerHTML=ed.notes.map((x,i)=>'<div class="ne" data-i="'+i+'">'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+
+  '<div class="ng"><label>N°<input data-f="n" value="'+esc(x.n??'')+'" placeholder="'+esc(x.n==null?labs[i]||'':'')+'" inputmode="numeric"></label><label>Km<input data-f="km" value="'+esc(x.km??'')+'" inputmode="decimal"></label><label>Parz.<input data-f="partial" value="'+esc(x.partial??'')+'" inputmode="decimal"></label><label>CAP<input data-f="cap" value="'+esc(x.cap??'')+'" inputmode="numeric"></label><label>Peric.<select data-f="danger">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+((x.danger||0)===v?' selected':'')+'>'+(v?'!'.repeat(v):'—')+'</option>').join('')+'</select></label></div>'+
   '<label>Indicazioni<textarea data-f="text" rows="2">'+esc(x.text||'')+'</textarea></label><div class="na"><button data-a="nu">↑</button><button data-a="nd">↓</button><button data-a="nx" class="bad">Elimina</button></div></div>').join('');
 }
 $('#edName').onchange=e=>{ed.name=e.target.value.trim()||'Roadbook';saveEd()};
@@ -712,7 +728,8 @@ const TULIP_PROMPT=`Sei un lettore di roadbook per fuoristrada. Nella foto c'è 
 Ti chiedo SOLO la manovra delle vignette indicate dall'utente, identificate dal loro numero (il numero nel riquadro piccolo della vignetta). Ignora distanze e scritte: le ho già lette.
 ${TULIP_RULES}
 Per ogni vignetta richiesta scrivi una frase breve in italiano (es. "dritto all'incrocio, ignorare la strada a DX", "tenere SX al bivio", "DX a 90°", "tornante a SX").
-Rispondi SOLO con JSON valido, senza testo prima o dopo: {"manovre":[{"n":numero,"text":"..."}]}`;
+Le vignette senza numero sono indicate come "066.a" (subito dopo la 066) o "066.z" (subito prima della 067).
+Rispondi SOLO con JSON valido, senza testo prima o dopo, con n come stringa uguale all'etichetta richiesta: {"manovre":[{"n":"066","text":"..."}]}`;
 const PROMPT=`Sei un lettore di roadbook per fuoristrada/rally. La pagina contiene caselle ("vignette"). Due formati comuni:
 A) stile rally: righe a tutta larghezza con colonne distanza | tulipano | note, spesso con km progressivi e parziali;
 B) semplice: griglia di vignette (es. 3 per riga), ognuna con un piccolo riquadro col numero (un numero a tre cifre), una distanza preceduta da "km.", il disegno della manovra e a volte testo o cartelli con nomi di località.
@@ -755,7 +772,7 @@ function normBox(b,iw,ih,yx){
  let[x0,y0,x1,y1]=[a[0]/sx,a[1]/sy,a[2]/sx,a[3]/sy];if(x1<x0)[x0,x1]=[x1,x0];if(y1<y0)[y0,y1]=[y1,y0];
  const cl=v=>Math.max(0,Math.min(1,v));[x0,y0,x1,y1]=[cl(x0),cl(y0),cl(x1),cl(y1)];
  return(x1-x0<.05||y1-y0<.015)?null:[x0,y0,x1,y1]}
-function finishList(p,list,total,how){
+function finishList(p,list,total,how){fillLook(list);
   // distanze messe in "km" ma non crescenti: sono parziali (anche se altre righe hanno già "partial")
   {const ko=list.filter(x=>x.partial==null&&x.km!=null);if(ko.length>1&&ko.some((x,i)=>i&&x.km<ko[i-1].km-1e-9))ko.forEach(x=>{x.partial=x.km;x.km=null})}
   const ns=list.map(x=>x.n).filter(v=>v!=null);
@@ -870,7 +887,7 @@ async function extractByOcr(p,tulips){
   if(o.n==null&&o.partial==null&&o.km==null&&o.text.length<25)return;
   list.push({...o,cap:null,img:imgs[i]})});
  if(!list.length)throw new Error('nessuna casella letta');
- fixNumbering(list);
+ fixNumbering(list);fillLook(list);
  let tmsg='';if(tulips){try{tmsg=await tulips(p,list,c)}catch(e){tmsg=' · tulipani: '+(e.message.includes('Failed to fetch')?'rete/CORS':e.message)}}
  list.forEach(x=>delete x.llm);
  // totale a piè di pagina: numero con decimali sotto la griglia
@@ -925,16 +942,19 @@ async function apiChat(sys,userText,dataUrl,maxTok){
 const noLlm=t=>String(t||'').replace(/\n?↳[^\n]*\(LLM\)/g,'').trim();
 // mode 'empty': solo vignette senza testo (le righe "(LLM)" precedenti non contano); 'all': tutte, la manovra va sotto il testo
 async function tulipsByApi(p,list,canvas,mode='empty'){
- const ask=list.filter(x=>num(x.n)!=null&&(mode==='all'||!noLlm(x.text).replace(/[^A-Za-zÀ-ÿ]/g,'').length));
+ const all=p.allNotes||list,labs=noteLabels(all),labOf=x=>labs[all.indexOf(x)];
+ const need=x=>{const t=noLlm(x.text);return !t||t===LOOK||!meaningful(t)};
+ const ask=list.filter(x=>labOf(x)!=null&&(mode==='all'||need(x)));
  if(!ask.length)return' · tulipani: nessuna vignetta da descrivere';
  p.status='tulipani ('+ask.length+')…';renderEd();
  const s=Math.min(1,1600/Math.max(canvas.width,canvas.height)),c=document.createElement('canvas');c.width=Math.round(canvas.width*s);c.height=Math.round(canvas.height*s);c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
- const lab=ask.map(x=>String(num(x.n)).padStart(3,'0')).join(', ');
- const {text,finish}=await apiChat(TULIP_PROMPT,'Descrivi la manovra delle vignette '+lab+'.',c.toDataURL('image/jpeg',.85),Math.min(6000,1200+ask.length*120));
+ const ls=ask.map(x=>pad3(labOf(x))),lab=ls.join(', ');
+ const extra=ls.filter(l=>l.includes('.')).map(l=>{const [a,b]=l.split('.');return l+' = vignetta senza numero '+(b>='n'?'subito prima della '+String(+a+1).padStart(3,'0'):'subito dopo la '+a)});
+ const {text,finish}=await apiChat(TULIP_PROMPT,'Descrivi la manovra delle vignette '+lab+'.'+(extra.length?' ('+extra.join('; ')+'.)':''),c.toDataURL('image/jpeg',.85),Math.min(6000,1200+ask.length*120));
  p.raw=(p.raw||'')+'\n\n--- LLM tulipani ('+lab+')'+(finish?' fine: '+finish:'')+' ---\n'+String(text||'').slice(0,8000);
  let rows=[];try{rows=parseJSON(text).rows}catch(e){return' · tulipani: risposta non in JSON'}
- let k=0;const seen=new Set();for(const r of rows){const n=num(r?.n),t=String(r?.text??'').trim();if(n==null||!t||seen.has(n))continue;const x=ask.find(q=>num(q.n)===n);if(!x)continue;seen.add(n);
-  const base=noLlm(x.text),line='↳ '+t.slice(0,200)+' (LLM)';x.text=base?base+'\n'+line:line;k++}
+ let k=0;const seen=new Set();for(const r of rows){const key=labKey(r?.n),t=String(r?.text??'').trim();if(key==null||!t||seen.has(key))continue;const x=ask.find(q=>labOf(q)===key);if(!x)continue;seen.add(key);
+  const base=noLlm(x.text),line='↳ '+t.slice(0,200)+' (LLM)';x.text=base&&base!==LOOK&&meaningful(base)?base+'\n'+line:line;k++}
  return' · tulipani LLM '+k+'/'+ask.length}
 // pulsante "Tulipani": dopo l'estrazione (OCR) il modello API descrive i tulipani della pagina
 async function runTulips(pages){
@@ -949,7 +969,7 @@ async function runTulips(pages){
  try{for(let i=0;i<pages.length;i++){const p=pages[i];if(!ed.pages.includes(p))continue;if(KA&&i)try{await KA.update({text:lbl(i)})}catch(e){}
    const err0=String(p.err||'').replace(/ · tulipani[^·]*/g,'');let msg='';
    try{p.status='tulipani…';renderEd();const g=await detectGrid(p.blob).catch(()=>null),c=await rotatedCanvas(p.blob,g?g.angle:0,2400);
-    msg=await tulipsByApi(p,ed.notes.filter(x=>x.page===p.id),c,mode);if(/LLM \d/.test(msg))ok++;else ko++}
+    p.allNotes=ed.notes;try{msg=await tulipsByApi(p,ed.notes.filter(x=>x.page===p.id),c,mode)}finally{delete p.allNotes}if(/LLM \d/.test(msg))ok++;else ko++}
    catch(e){ko++;msg=' · tulipani: '+(String(e.message).includes('Failed to fetch')?'rete/CORS':e.message)}
    p.status='estratta';p.err=(err0+msg).replace(/^ · /,'');renderEd();saveEd()}}
  finally{extBusy=false;const msg=ko?'Tulipani: '+ok+' pagine ok, '+ko+' con problemi':'Tulipani descritti ('+ok+(ok===1?' pagina)':' pagine)');
