@@ -742,6 +742,14 @@ ${rulesFor(st)}
 Per ogni vignetta richiesta scrivi una frase breve in italiano (es. "dritto all'incrocio, ignorare la strada a DX", "tenere SX al bivio", "DX a 90°", "tornante a SX").
 Le vignette senza numero sono indicate come "066.a" (subito dopo la 066) o "066.z" (subito prima della 067).
 Rispondi SOLO con JSON valido, senza testo prima o dopo, con n come stringa uguale all'etichetta richiesta: {"manovre":[{"n":"066","text":"..."}]}`;
+const cellTulipPrompt=st=>`Nell'immagine c'è UNA sola vignetta di un roadbook per fuoristrada: un riquadro con un numero, una distanza e il disegno della manovra (tulipano).
+${rulesFor(st)}
+Ignora numeri e scritte. Guarda la FRECCIA e le strade, poi compila i campi:
+- "freccia": dove porta la freccia rispetto alla strada da cui si arriva (in basso). Uno tra: "dritto", "tenere destra", "tenere sinistra", "destra", "sinistra", "tornante destra", "tornante sinistra", "inversione", "non chiaro";
+- "sterrato": true se la strada che si prende è disegnata con linee tratteggiate (puntini), altrimenti false;
+- "ignorare": i lati delle altre strade che si aprono e non si prendono: lista con "destra" e/o "sinistra" (vuota se nessuna);
+- "simboli": lista tra "precedenza" (triangolo con la punta in basso), "stop", "divieto" (cerchio su un palo); vuota se nessuno.
+Rispondi SOLO con JSON valido, senza testo prima o dopo: {"freccia":"...","sterrato":false,"ignorare":[],"simboli":[]}`;
 const STYLE_PROMPT=`Guarda i disegni delle manovre (tulipani) in questa pagina di roadbook. Rispondi con UNA sola parola:
 "bordi" se le strade sono disegnate con i loro due bordi (coppie di linee, con una freccia grande in mezzo alla carreggiata);
 "linee" se ogni strada è una linea singola (di solito con un punto di partenza e una freccia sulla linea).`;
@@ -964,12 +972,38 @@ async function ensureStyle(p){const st=bookStyle();if(st)return st;if(!S.api||!S
   const t=String(text||'').replace(/<think>[\s\S]*?<\/think>/gi,'').toLowerCase();const hb=/bordi/.test(t),hl=/linee/.test(t),v=hb&&!hl?'bordi':hl&&!hb?'linee':hb&&hl?(t.indexOf('bordi')<t.indexOf('linee')?'bordi':'linee'):null;
   if(v&&ed){ed.styleDetected=v;saveEd()}return v||'linee'}catch(e){return'linee'}}
 // mode 'empty': solo vignette senza testo (le righe "(LLM)" precedenti non contano); 'all': tutte, la manovra va sotto il testo
+// frase dalla risposta a campi del modello
+function tulipText(o){const f=String(o?.freccia||'').toLowerCase().trim();
+ const M={'dritto':'Dritto','tenere destra':'Tenere DX','tenere sinistra':'Tenere SX','destra':'DX','sinistra':'SX','tornante destra':'Tornante a DX','tornante sinistra':'Tornante a SX','inversione':'Inversione di marcia'};
+ let t=M[f];if(!t)return f?'vedi disegno':null;
+ const as=v=>(Array.isArray(v)?v:v?[v]:[]).map(z=>String(z).toLowerCase());
+ if(o.sterrato===true||o.sterrato==='true')t+=' sullo sterrato';
+ const sim=as(o.simboli);if(sim.some(z=>/preced/.test(z)))t+=', dare precedenza';if(sim.some(z=>/stop/.test(z)))t+=', stop';
+ const ig=as(o.ignorare),d=ig.some(z=>/destr|dx/.test(z)),sx=ig.some(z=>/sinis|sx/.test(z));
+ if(d&&sx)t+=', ignorare le strade a DX e SX';else if(d)t+=', ignorare la strada a DX';else if(sx)t+=', ignorare la strada a SX';
+ return t}
+function parseObj(t){t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<=a)return null;try{return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,'$1'))}catch(e){return null}}
+async function cellDataUrl(blob){const bmp=await createImageBitmap(blob),L=Math.max(bmp.width,bmp.height),k=L<768?768/L:L>1024?1024/L:1,c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(bmp,0,0,c.width,c.height);bmp.close?.();return c.toDataURL('image/jpeg',.9)}
+// mode 'empty': solo vignette senza testo utile; 'all': tutte (la manovra va sotto il testo)
 async function tulipsByApi(p,list,canvas,mode='empty'){
  const all=p.allNotes||list,labs=noteLabels(all),labOf=x=>labs[all.indexOf(x)];
  const need=x=>{const t=noLlm(x.text);return !t||t===LOOK||!meaningful(t)};
  const ask=list.filter(x=>labOf(x)!=null&&(mode==='all'||need(x)));
  if(!ask.length)return' · tulipani: nessuna vignetta da descrivere';
- p.status='tulipani ('+ask.length+')…';renderEd();
+ const st=await ensureStyle(p),cells=ask.filter(x=>x.img),rest=ask.filter(x=>!x.img);
+ let k=0,done=0;const put=(x,t)=>{const base=noLlm(x.text),line='↳ '+t.slice(0,200)+' (LLM)';x.text=base&&base!==LOOK&&meaningful(base)?base+'\n'+line:line;k++};
+ // una richiesta per vignetta, al massimo 3 insieme
+ const one=async x=>{let o=null,raw='';
+  for(let t=0;t<2&&!o;t++){try{const r=await apiChat(cellTulipPrompt(st),'Vignetta '+pad3(labOf(x))+'.',await cellDataUrl(x.img),400);raw=String(r.text||'');o=parseObj(raw)}catch(e){raw='errore: '+e.message;if(t)break;await sleep(800)}}
+  done++;p.status='tulipani '+done+'/'+ask.length+'…';renderEd();
+  p.raw=(p.raw||'')+'\n--- '+pad3(labOf(x))+': '+raw.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().slice(0,400);
+  const t=o&&tulipText(o);if(t)put(x,t)};
+ p.status='tulipani 0/'+ask.length+'…';renderEd();p.raw=(p.raw||'')+'\n\n--- LLM tulipani per vignetta (stile: '+st+') ---';
+ const q=cells.slice();await Promise.all([0,1,2].map(async()=>{while(q.length)await one(q.shift())}));
+ let msg='';if(rest.length){msg=await tulipsPage(p,list,canvas,mode,rest,labOf);const m=msg.match(/LLM (\d+)\//);if(m)k+=+m[1]}
+ return' · tulipani LLM '+k+'/'+ask.length}
+async function tulipsPage(p,list,canvas,mode,ask,labOf){
+  p.status='tulipani ('+ask.length+')…';renderEd();
  const s=Math.min(1,1600/Math.max(canvas.width,canvas.height)),c=document.createElement('canvas');c.width=Math.round(canvas.width*s);c.height=Math.round(canvas.height*s);c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
  const ls=ask.map(x=>pad3(labOf(x))),lab=ls.join(', ');
  const extra=ls.filter(l=>l.includes('.')).map(l=>{const [a,b]=l.split('.');return l+' = vignetta senza numero '+(b>='n'?'subito prima della '+String(+a+1).padStart(3,'0'):'subito dopo la '+a)});
