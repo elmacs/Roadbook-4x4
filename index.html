@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Roadbook 4x4</title>
 <style>
+[hidden]{display:none!important}
 /*
 VOICE: strumento di bordo, essenziale, leggibile a colpo d'occhio con le buche
 IDEA: un trip master da rally affiancato al rullo del roadbook cartaceo
@@ -194,11 +195,13 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <h2 style="margin-top:0">Estrazione</h2>
    <p id="sNanoWeb" class="hint" hidden>Gemini Nano sul telefono è disponibile solo nell'app Android (APK), non in questa versione web.</p>
    <div id="sNanoBox" hidden>
-    <label>Motore<select id="sEngine"><option value="ocr">OCR sul telefono (consigliato, offline)</option><option value="nano">Gemini Nano sul telefono (offline)</option><option value="api">API compatibile OpenAI (vLLM, Gemini…)</option></select></label>
+    <label>Motore<select id="sEngine"><option value="ocr">OCR sul telefono (consigliato, offline)</option><option value="nano">Gemini Nano sul telefono (offline)</option><option value="ocrapi">OCR + LLM per i tulipani (API)</option><option value="api">API compatibile OpenAI (vLLM, Gemini…)</option></select></label>
+    <p class="hint">OCR + LLM: l'OCR legge numeri, distanze e testo; il modello API descrive solo i tulipani delle vignette senza scritte.</p>
     <div class="row" style="margin:8px 0"><span id="sNanoT" class="hint" style="flex:1"></span><button id="sNanoDl" type="button" hidden>Scarica modello</button></div>
    </div>
    <label>URL base<input id="sApi" placeholder="https://llm.esempio.it/v1" inputmode="url"></label>
    <label>Modello (vision)<input id="sModel" placeholder="gemma-4-26B-A4B-it" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+   <label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink)"><input id="sNoThink" type="checkbox" style="width:24px;height:24px"> Disattiva il ragionamento (Qwen e altri modelli con thinking su vLLM)</label>
    <label id="sModelL" hidden>Scegli dall'elenco<select id="sModelSel"></select></label>
    <label>Token (Bearer)<input id="sToken" type="password" autocomplete="off"></label>
    <div class="row" style="margin-top:8px"><button id="sTest">Prova connessione</button><span id="sTestR" class="hint"></span></div>
@@ -263,7 +266,7 @@ const DB={db:null,
  all(st){return this.tx(st,'readonly',s=>s.getAll())}};
 
 // ---------- stato ----------
-const DEF_SET={api:'',model:'',token:'',calib:0,maxAcc:25,sync:true,engine:'api'};
+const DEF_SET={api:'',model:'',token:'',calib:0,maxAcc:25,sync:true,engine:'api',noThink:false};
 let S={...DEF_SET};
 let st={bookId:null,idx:0,odo:0,trackId:null,theme:'night',reverse:false};
 let book=null,track=null,running=false,watchId=null,last=null,lastFix=null,spd=null,cap=null,wakeLock=null,dirtyTrk=false,saveT=null;
@@ -574,6 +577,17 @@ function placeNotes(p,list){
 }
 
 // ---------- estrazione con LLM vision ----------
+const TULIP_RULES=`Come leggere il tulipano (il disegno della manovra):
+- si arriva dal basso (dal punto o dall'inizio della linea) e si segue la freccia;
+- conta TUTTI i rami dell'incrocio, anche quelli brevissimi: un trattino che si apre di lato è una strada;
+- descrivi la manovra rispetto alla direzione di arrivo: dritto (scostamento entro ~20°), tenere DX/SX (biforcazione), DX/SX (circa 90°), tornante (oltre 135°);
+- se ci sono rami da ignorare, aggiungi "ignorare la strada a DX/SX";
+- se il disegno non è chiaro scrivi "vedi disegno" invece di indovinare.`;
+const TULIP_PROMPT=`Sei un lettore di roadbook per fuoristrada. Nella foto c'è una pagina di roadbook divisa in vignette numerate; ogni vignetta ha un disegno della manovra (tulipano).
+Ti chiedo SOLO la manovra delle vignette indicate dall'utente, identificate dal loro numero (il numero nel riquadro piccolo della vignetta). Ignora distanze e scritte: le ho già lette.
+${TULIP_RULES}
+Per ogni vignetta richiesta scrivi una frase breve in italiano (es. "dritto all'incrocio, ignorare la strada a DX", "tenere SX al bivio", "DX a 90°", "tornante a SX").
+Rispondi SOLO con JSON valido, senza testo prima o dopo: {"manovre":[{"n":numero,"text":"..."}]}`;
 const PROMPT=`Sei un lettore di roadbook per fuoristrada/rally. La pagina contiene caselle ("vignette"). Due formati comuni:
 A) stile rally: righe a tutta larghezza con colonne distanza | tulipano | note, spesso con km progressivi e parziali;
 B) semplice: griglia di vignette (es. 3 per riga), ognuna con un piccolo riquadro col numero (un numero a tre cifre), una distanza preceduta da "km.", il disegno della manovra e a volte testo o cartelli con nomi di località.
@@ -581,6 +595,7 @@ Nel formato B la distanza nella vignetta è quasi sempre il PARZIALE dalla vigne
 I riquadri con nomi di località o di strade (cartelli) fanno parte della casella in cui si trovano: non creare caselle separate per loro. Scrivi n senza zeri iniziali (061 -> 61).
 Alcune vignette non hanno numero (n = null) e alcune contengono solo testo senza distanza (partial = null): includile comunque, al loro posto.
 Per ogni casella: n, km, partial, cap (gradi, se indicato), text = breve descrizione in italiano della manovra disegnata (freccia: dritto, destra, sinistra, tornante, al bivio, precedenza, stop) più testo e nomi dei cartelli presenti (es. 'DX al bivio, dare precedenza', 'Dritto, cartello IERONIZA'), danger 0-3 (simboli ! !! !!!, scritte ADAGIO/PERICOLO = almeno 1), box.
+${TULIP_RULES}
 Se a piè di pagina (in basso, di solito a sinistra) c'è un numero isolato con la somma delle distanze della pagina, trascrivi esattamente quel numero in "page_total"; se non c'è o non riesci a leggerlo, metti null. Non calcolarlo tu e non ricopiare numeri da queste istruzioni.
 Rispondi SOLO con JSON valido, senza testo prima o dopo:
 {"layout":"righe" o "griglia","page_total":numero o null,"rows":[{"n":numero o null,"km":numero o null,"partial":numero o null,"cap":intero o null,"text":"...","danger":0-3,"box":{"top":0-1000,"left":0-1000,"bottom":0-1000,"right":0-1000}}]}
@@ -695,7 +710,7 @@ function cellFromLines(ls){
  }
  nums.sort((a,b)=>a-b);
  return{n,partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,300),danger}}
-async function extractByOcr(p){
+async function extractByOcr(p,tulips){
  const g=await detectGrid(p.blob);if(!g)throw new Error('griglia non trovata: usa "Dividi" o un altro motore');
  let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
  if(1-last.y1>h*.9)gb=gridBoxes(g,true);
@@ -729,10 +744,12 @@ async function extractByOcr(p){
   list.push({...o,cap:null,img:imgs[i]})});
  if(!list.length)throw new Error('nessuna casella letta');
  fixNumbering(list);
+ let tmsg='';if(tulips){try{tmsg=await tulips(p,list,c)}catch(e){tmsg=' · tulipani: '+(e.message.includes('Failed to fetch')?'rete/CORS':e.message)}}
+ list.forEach(x=>delete x.llm);
  // totale a piè di pagina: numero con decimali sotto la griglia
  const bottom=rowsB[rowsB.length-1][3];let total=null;
  for(const l of regroup(words.filter(w=>w.cy>bottom+.003&&!cellOf.has(w))).sort((a,b)=>a.cx-b.cx)){const m=l.text.replace(/[|]/g,'').trim().match(DIST_RE);if(m){total=+(m[1]+'.'+m[2]);break}}
- finishList(p,list,total,' · griglia '+rowsB.length+'×'+(units===rowsB?1:cellsPerRow)+' · OCR');
+ finishList(p,list,total,' · griglia '+rowsB.length+'×'+(units===rowsB?1:cellsPerRow)+' · OCR'+tmsg);
  return true}
 async function extractByCells(p,gen){
  const g=await detectGrid(p.blob);if(!g)return false;
@@ -768,9 +785,28 @@ async function extractByCells(p,gen){
 // Claude (endpoint compatibile OpenAI di Anthropic): niente temperature < 1, header propri per l'elenco modelli
 const isAnthropic=u=>/anthropic\.com/i.test(u||'');
 const isClaude=()=>isAnthropic(S.api)||/^claude/i.test(S.model||'');
+async function apiChat(sys,userText,dataUrl,maxTok){
+ const body={model:S.model,...(isClaude()?{}:{temperature:0}),max_tokens:maxTok,messages:[{role:'system',content:sys},{role:'user',content:[{type:'text',text:userText},{type:'image_url',image_url:{url:dataUrl}}]}]};
+ if(S.noThink&&!isClaude())body.chat_template_kwargs={enable_thinking:false}; // vLLM: niente ragionamento (Qwen3 & co.)
+ const r=await fetch(S.api.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(S.token?{Authorization:'Bearer '+S.token}:{}),...(isAnthropic(S.api)?{'anthropic-dangerous-direct-browser-access':'true'}:{})},body:JSON.stringify(body)});
+ if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,160));
+ const j=await r.json();return{text:j.choices?.[0]?.message?.content,finish:j.choices?.[0]?.finish_reason||''}}
+// OCR + LLM: il modello descrive solo i tulipani delle vignette senza scritte
+async function tulipsByApi(p,list,canvas){
+ const ask=list.filter(x=>x.n!=null&&!String(x.text||'').replace(/[^A-Za-zÀ-ÿ]/g,'').length);
+ if(!ask.length)return'';
+ p.status='tulipani ('+ask.length+')…';renderEd();
+ const s=Math.min(1,1600/Math.max(canvas.width,canvas.height)),c=document.createElement('canvas');c.width=Math.round(canvas.width*s);c.height=Math.round(canvas.height*s);c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
+ const lab=ask.map(x=>String(x.n).padStart(3,'0')).join(', ');
+ const {text,finish}=await apiChat(TULIP_PROMPT,'Descrivi la manovra delle vignette '+lab+'.',c.toDataURL('image/jpeg',.85),2500);
+ p.raw=(p.raw||'')+'\n\n--- LLM tulipani ('+lab+')'+(finish?' fine: '+finish:'')+' ---\n'+String(text||'').slice(0,8000);
+ let rows=[];try{rows=parseJSON(text).rows}catch(e){return' · tulipani: risposta non in JSON'}
+ let k=0;for(const r of rows){const n=num(r?.n),t=String(r?.text??'').trim();if(n==null||!t)continue;const x=ask.find(q=>q.n===n);if(x&&!x.llm){x.text='↳ '+t.slice(0,200)+' (LLM)';x.llm=1;k++}}
+ return' · tulipani LLM '+k+'/'+ask.length}
 async function extractPage(p){
- const useOcr=!!(Ocr&&S.engine==='ocr');
- if(useOcr){p.status='estrazione…';p.err='';renderEd();try{await extractByOcr(p)}catch(err){p.status='errore';p.err=err.message||String(err)}renderEd();saveEd();return}
+ const useOcr=!!(Ocr&&(S.engine==='ocr'||S.engine==='ocrapi')),hyb=useOcr&&S.engine==='ocrapi';
+ if(hyb&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
+ if(useOcr){p.status='estrazione…';p.err='';renderEd();try{await extractByOcr(p,hyb?tulipsByApi:null)}catch(err){p.status='errore';p.err=err.message||String(err)}renderEd();saveEd();return}
  const useNano=!!(Nano&&S.engine==='nano');
  if(!useNano&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
  p.status='estrazione…';p.err='';renderEd();
@@ -785,9 +821,8 @@ async function extractPage(p){
    const g=await Nano.generate({system:PROMPT,prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
    text=g.text;p.raw=String(text||'').slice(0,20000);p.finish=g.finishReason||'';if(!text)throw new Error('risposta vuota da Gemini Nano');
   }else{
-  const r=await fetch(S.api.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(S.token?{Authorization:'Bearer '+S.token}:{}),...(isAnthropic(S.api)?{'anthropic-dangerous-direct-browser-access':'true'}:{})},body:JSON.stringify({model:S.model,...(isClaude()?{}:{temperature:0}),max_tokens:6000,messages:[{role:'system',content:PROMPT},{role:'user',content:[{type:'text',text:'Estrai tutte le caselle di questa pagina di roadbook.'},{type:'image_url',image_url:{url:dataUrl}}]}]})});
-  if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,160));
-  const j=await r.json();text=j.choices?.[0]?.message?.content;p.raw=String(text||'').slice(0,20000);p.finish=j.choices?.[0]?.finish_reason||'';
+  const a=await apiChat(PROMPT,'Estrai tutte le caselle di questa pagina di roadbook.',dataUrl,6000);
+  text=a.text;p.raw=String(text||'').slice(0,20000);p.finish=a.finish;
   }
   const {rows,total,partial}=parseJSON(text);
   if(!rows.length)throw new Error('nessuna casella trovata');
@@ -817,8 +852,8 @@ async function nanoStatusUi(){
 $('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
 
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS],['Fotocamera',Cam]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
-$('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api'};DB.put('kv',S,'settings').catch(()=>{})});
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNoThink').checked=!!S.noThink;$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS],['Fotocamera',Cam]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
+$('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api',noThink:$('#sNoThink').checked};DB.put('kv',S,'settings').catch(()=>{})});
 $('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const base=$('#sApi').value.trim().replace(/\/+$/,''),tok=$('#sToken').value.trim();const r=await fetch(base+'/models',{headers:isAnthropic(base)?{'x-api-key':tok,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:(tok?{Authorization:'Bearer '+tok}:{})});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));
  const sel=$('#sModelSel');sel.innerHTML='<option value="">— '+ids.length+' modelli —</option>'+ids.map(i=>'<option value="'+esc(i)+'"'+(i===$('#sModel').value?' selected':'')+'>'+esc(i)+'</option>').join('');$('#sModelL').hidden=!ids.length;o.textContent='OK: '+ids.length+' modelli';}catch(e){o.textContent='Errore: '+(e.message.includes('fetch')?'rete o CORS':e.message)}};
