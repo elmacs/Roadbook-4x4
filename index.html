@@ -171,7 +171,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <div style="flex:1"><input id="edFile" type="file" accept="image/*,application/pdf" multiple hidden><button type="button" style="width:100%" onclick="this.previousElementSibling.click()">Carica immagini/PDF</button></div>
   </div>
   <p class="hint">Fotografa ogni foglio dall'alto, piatto e ben illuminato. "Estrai" usa il modello vision configurato; "JSON" importa la risposta copiata dall'app Gemini; "Dividi" taglia la pagina in una griglia di caselle uguali (righe × colonne) da completare a mano.</p>
-  <div class="row" style="margin-bottom:8px"><button id="edExtAll">Estrai tutte</button></div>
+  <div class="row" style="margin-bottom:8px"><button id="edExtAll">Estrai tutte</button><button id="edTulAll">🧭 Tulipani tutte</button></div>
   <div class="pgs" id="edPages"></div>
   <h2>Note <span id="edCount" style="color:var(--dim);font-weight:400"></span></h2>
   <div class="row" style="margin-bottom:8px">
@@ -223,7 +223,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
  </div>
 </section>
 
-<dialog id="dlg"><form id="dlgF"><h3 id="dlgT"></h3><input id="dlgI"><div class="dlgb"><button type="button" id="dlgNo">Annulla</button><button class="pri" id="dlgOk">OK</button></div></form></dialog>
+<dialog id="dlg"><form id="dlgF"><h3 id="dlgT"></h3><input id="dlgI"><div class="dlgb"><button type="button" id="dlgNo">Annulla</button><button type="button" id="dlgAlt" hidden></button><button class="pri" id="dlgOk">OK</button></div></form></dialog>
 <dialog id="rdlg"><h3>Risposta del modello</h3><p class="hint" id="rInfo"></p><textarea id="rTxt" rows="12" readonly spellcheck="false"></textarea><div class="dlgb"><button type="button" id="rCopy">Copia</button><button type="button" class="pri" id="rClose">Chiudi</button></div></dialog>
 <dialog id="jdlg"><h3>Incolla JSON</h3><p class="hint">1. Copia il prompt. 2. Nell'app Gemini allega la foto di questa pagina e incolla il prompt. 3. Copia la risposta e incollala qui.</p><button type="button" id="jCopy" style="width:100%;margin-bottom:8px">Copia prompt</button><textarea id="jTxt" rows="8" placeholder='{"rows":[...]}' spellcheck="false"></textarea><label style="display:flex;gap:10px;align-items:center;margin-top:8px;color:var(--ink)"><input type="checkbox" id="jYx" checked style="width:24px;height:24px"> Risposta da Gemini (box in formato [y, x])</label><div id="jErr" class="hint" style="color:var(--bad)"></div><div class="dlgb"><button type="button" id="jNo">Annulla</button><button type="button" class="pri" id="jOk">Importa</button></div></dialog>
 <dialog id="menu"><h3>Menu</h3><div class="mg">
@@ -284,9 +284,9 @@ setInterval(flushTrack,15000);
 // ---------- UI comuni ----------
 let tt;
 function toast(msg,action,fn){const t=$('#toast');t.innerHTML='<span>'+esc(msg)+'</span>'+(action?'<button id="tAct">'+esc(action)+'</button>':'');t.classList.add('on');if(action)$('#tAct').onclick=()=>{t.classList.remove('on');fn()};clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),action?6000:3000)}
-function ask(title,val,opt={}){return new Promise(res=>{const d=$('#dlg'),i=$('#dlgI');$('#dlgT').textContent=title;i.hidden=opt.input===false;i.type=opt.type||'text';i.inputMode=opt.mode||'';i.value=val??'';$('#dlgOk').textContent=opt.ok||'OK';$('#dlgNo').textContent=opt.no||'Annulla';
+function ask(title,val,opt={}){return new Promise(res=>{const d=$('#dlg'),i=$('#dlgI');$('#dlgT').textContent=title;i.hidden=opt.input===false;i.type=opt.type||'text';i.inputMode=opt.mode||'';i.value=val??'';$('#dlgOk').textContent=opt.ok||'OK';$('#dlgNo').textContent=opt.no||'Annulla';$('#dlgAlt').hidden=!opt.alt;$('#dlgAlt').textContent=opt.alt||'';
  const done=v=>{d.close();$('#dlgF').onsubmit=null;res(v)};
- $('#dlgF').onsubmit=e=>{e.preventDefault();done(opt.input===false?true:i.value)};$('#dlgNo').onclick=()=>done(null);d.oncancel=()=>done(null);
+ $('#dlgF').onsubmit=e=>{e.preventDefault();done(opt.input===false?true:i.value)};$('#dlgNo').onclick=()=>done(null);$('#dlgAlt').onclick=()=>done('alt');d.oncancel=()=>done(null);
  d.showModal();if(opt.input!==false)setTimeout(()=>i.select(),60)})}
 function show(v,pop){$$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
  if(!pop){try{if(v!=='nav'&&!history.state?.rb)history.pushState({rb:1},'');else if(v==='nav'&&history.state?.rb)history.back()}catch(e){}}if(v==='nav'){renderList();render();scrollCur(false)}}
@@ -505,7 +505,7 @@ const saveEd=()=>{clearTimeout(edT);edT=setTimeout(async()=>{await DB.put('books
 async function openEditor(id){ed=id?await DB.get('books',id):{id:uid(),name:'Roadbook '+new Date().toLocaleDateString('it-IT'),created:Date.now(),pages:[],notes:[]};if(!id)await DB.put('books',ed);renderEd();show('edit')}
 function renderEd(){
  $('#edName').value=ed.name;
- $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
+ $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>🧭 Tulipani</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
  renderEdNotes();
 }
 function renderEdNotes(){
@@ -547,6 +547,7 @@ $('#bCam').onclick=async()=>{
  catch(e){if(!/cancel|annull/i.test(e.message||''))toast('Fotocamera: '+(e.message||e))}};
 $('#edFile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 $('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){const p=ed.pages[+e.target.closest('.pg').dataset.i];if(p)openViewer(p.blob);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
+ if(a==='tul'){await runTulips([p]);return}
  if(a==='ext'){if(p.status==='estratta'&&!await ask('Pagina già estratta: una nuova estrazione sostituisce le sue note, comprese le correzioni fatte a mano. Continuare?',null,{input:false,ok:'Rifai'}))return;await runExtract([p])}
  else if(a==='json')await importJson(p);
  else if(a==='raw'){const d=$('#rdlg');$('#rInfo').textContent=(p.finish?'Motivo di fine: '+p.finish+' · ':'')+(p.raw||'').length+' caratteri';$('#rTxt').value=p.raw||'';d.showModal()}
@@ -780,7 +781,7 @@ async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
    if(ok){rows=rw.slice(0,cand.length);boxes=rows.map((_,i)=>cand[i]);angle=g.angle;how=' · griglia '+(useCells?rb.length+'×'+Math.round(cells.length/rb.length):rb.length+' righe')}
   }
   if(!boxes){boxes=rows.map(x=>normBox(x.box,iw,ih,yx));if(boxes.filter(Boolean).length<rows.length/2){const k=rows.length;boxes=rows.map((_,i)=>[0,i/k,1,(i+1)/k])}}
-  const imgs=await cropAll(p.blob,boxes,angle,how?-.004:.012);
+  const imgs=await cropAll(p.blob,boxes,angle,how?.005:.012);
   let list=rows.map((x,i)=>({n:num(x.n),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text??'').slice(0,300),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),img:imgs[i]}));
   return finishList(p,list,total,how);
 }
@@ -863,7 +864,7 @@ async function extractByOcr(p,tulips){
  let units=gb.cells;
  if(cellsPerRow>1){const oneDist=rowsB.filter(rb=>gb.cells.filter(cb=>cb[1]===rb[1]&&pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length===1).length;
   if(oneDist>=rowsB.length*.6&&gb.cells.filter(cb=>pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length<=rowsB.length)units=rowsB}
- const imgs=await cropAll(p.blob,units,g.angle,-.004),list=[];
+ const imgs=await cropAll(p.blob,units,g.angle,.005),list=[];
  units.forEach((b,i)=>{const ls=pick(b);if(!ls.length)return;const o=cellFromLines(ls);
   if(o.partial==null&&o.km==null&&!o.text)return; // vignetta vuota (solo il numero)
   if(o.n==null&&o.partial==null&&o.km==null&&o.text.length<25)return;
@@ -884,7 +885,8 @@ async function extractByCells(p,gen){
  // caselle fuse: con l'OCR si controlla se ogni parte ha il suo numero di vignetta
  {let words=null;if(Ocr&&(gb.parts.size||gb.wide.size)){try{p.status='OCR…';renderEd();const c=await rotatedCanvas(p.blob,g.angle,2400),r=await Ocr.recognize({image:c.toDataURL('image/jpeg',.92)});words=ocrWords(r,r.width||c.width,r.height||c.height)}catch(e){}}gb=resolveGrid(gb,words)}
  const cells=gb.cells;if(cells.length<2)return false;
- const imgs=await cropAll(p.blob,cells,g.angle,-.004),list=[],raw=[];
+ // a Nano va il ritaglio stretto (niente testo delle caselle vicine); in elenco quello con i bordi
+ const imgs=await cropAll(p.blob,cells,g.angle,-.004),shown=await cropAll(p.blob,cells,g.angle,.005),list=[],raw=[];
  for(let i=0;i<imgs.length;i++){
   p.status='vignetta '+(i+1)+'/'+imgs.length;renderEd();
   let txt=null;for(let t=0;t<2&&txt==null;t++){try{txt=await gen(await blobToDataUrl(imgs[i]),CELL_PROMPT,'Leggi questa casella.')}catch(e){if(t)throw e;await sleep(1500)}}
@@ -901,7 +903,7 @@ async function extractByCells(p,gen){
   let tx=text;if((!tx||/^km\.?$/i.test(tx.trim()))&&o.cap!=null&&num(o.cap)==null&&String(o.cap).trim().length>2)tx=String(o.cap);
   tx=tx.replace(/\bkm\.?\s*\d+[.,]\d+/gi,' ').replace(/\bkm\.(?=\s|$)/gi,' ').replace(/\s{2,}/g,' ').replace(/^[\s,;:.\-]+|[\s,;:\-]+$/g,'').trim().slice(0,300);
   const n=num(o.n);if(n==null&&partial==null&&km==null&&tx.length<25)continue; // solo un cartello o rumore
-  list.push({n,km,partial,cap:num(o.cap),text:tx,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:imgs[i]});
+  list.push({n,km,partial,cap:num(o.cap),text:tx,danger:Math.max(0,Math.min(3,Math.round(num(o.danger)||0))),img:shown[i]});
  }
  let total=null;
  if(1-gb.rows[gb.rows.length-1][3]>.02){try{const [foot]=await cropAll(p.blob,[[0,gb.rows[gb.rows.length-1][3],.6,1]],g.angle);const tt=await gen(await blobToDataUrl(foot),TOTAL_PROMPT,'Leggi il totale.');raw.push('totale: '+String(tt).trim());const o=parseOne(tt);const v=num(o?.total);if(v!=null&&v>0&&v<1000&&String(o.total).match(/[.,]\d/))total=v}catch(e){}}
@@ -920,17 +922,40 @@ async function apiChat(sys,userText,dataUrl,maxTok){
  if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,160));
  const j=await r.json();return{text:j.choices?.[0]?.message?.content,finish:j.choices?.[0]?.finish_reason||''}}
 // OCR + LLM: il modello descrive solo i tulipani delle vignette senza scritte
-async function tulipsByApi(p,list,canvas){
- const ask=list.filter(x=>x.n!=null&&!String(x.text||'').replace(/[^A-Za-zÀ-ÿ]/g,'').length);
- if(!ask.length)return'';
+const noLlm=t=>String(t||'').replace(/\n?↳[^\n]*\(LLM\)/g,'').trim();
+// mode 'empty': solo vignette senza testo (le righe "(LLM)" precedenti non contano); 'all': tutte, la manovra va sotto il testo
+async function tulipsByApi(p,list,canvas,mode='empty'){
+ const ask=list.filter(x=>num(x.n)!=null&&(mode==='all'||!noLlm(x.text).replace(/[^A-Za-zÀ-ÿ]/g,'').length));
+ if(!ask.length)return' · tulipani: nessuna vignetta da descrivere';
  p.status='tulipani ('+ask.length+')…';renderEd();
  const s=Math.min(1,1600/Math.max(canvas.width,canvas.height)),c=document.createElement('canvas');c.width=Math.round(canvas.width*s);c.height=Math.round(canvas.height*s);c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
- const lab=ask.map(x=>String(x.n).padStart(3,'0')).join(', ');
- const {text,finish}=await apiChat(TULIP_PROMPT,'Descrivi la manovra delle vignette '+lab+'.',c.toDataURL('image/jpeg',.85),2500);
+ const lab=ask.map(x=>String(num(x.n)).padStart(3,'0')).join(', ');
+ const {text,finish}=await apiChat(TULIP_PROMPT,'Descrivi la manovra delle vignette '+lab+'.',c.toDataURL('image/jpeg',.85),Math.min(6000,1200+ask.length*120));
  p.raw=(p.raw||'')+'\n\n--- LLM tulipani ('+lab+')'+(finish?' fine: '+finish:'')+' ---\n'+String(text||'').slice(0,8000);
  let rows=[];try{rows=parseJSON(text).rows}catch(e){return' · tulipani: risposta non in JSON'}
- let k=0;for(const r of rows){const n=num(r?.n),t=String(r?.text??'').trim();if(n==null||!t)continue;const x=ask.find(q=>q.n===n);if(x&&!x.llm){x.text='↳ '+t.slice(0,200)+' (LLM)';x.llm=1;k++}}
+ let k=0;const seen=new Set();for(const r of rows){const n=num(r?.n),t=String(r?.text??'').trim();if(n==null||!t||seen.has(n))continue;const x=ask.find(q=>num(q.n)===n);if(!x)continue;seen.add(n);
+  const base=noLlm(x.text),line='↳ '+t.slice(0,200)+' (LLM)';x.text=base?base+'\n'+line:line;k++}
  return' · tulipani LLM '+k+'/'+ask.length}
+// pulsante "Tulipani": dopo l'estrazione (OCR) il modello API descrive i tulipani della pagina
+async function runTulips(pages){
+ pages=pages.filter(p=>p.status==='estratta');if(!pages.length){toast('Prima estrai le pagine');return}
+ if(!S.api||!S.model){toast('Configura URL e modello API nelle Impostazioni');openSet();return}
+ if(extBusy){toast('Estrazione già in corso');return}
+ const m=await ask('Descrivere i tulipani con '+S.model+'. Quali vignette?',null,{input:false,ok:'Senza testo',alt:'Tutte',no:'Annulla'});
+ if(!m)return;const mode=m==='alt'?'all':'empty';
+ extBusy=true;const tot=pages.length,lbl=i=>'Tulipani pagina '+(i+1)+'/'+tot+'…';
+ if(KA)try{await KA.start({text:lbl(0)})}catch(e){}
+ let ok=0,ko=0;
+ try{for(let i=0;i<pages.length;i++){const p=pages[i];if(!ed.pages.includes(p))continue;if(KA&&i)try{await KA.update({text:lbl(i)})}catch(e){}
+   const err0=String(p.err||'').replace(/ · tulipani[^·]*/g,'');let msg='';
+   try{p.status='tulipani…';renderEd();const g=await detectGrid(p.blob).catch(()=>null),c=await rotatedCanvas(p.blob,g?g.angle:0,2400);
+    msg=await tulipsByApi(p,ed.notes.filter(x=>x.page===p.id),c,mode);if(/LLM \d/.test(msg))ok++;else ko++}
+   catch(e){ko++;msg=' · tulipani: '+(String(e.message).includes('Failed to fetch')?'rete/CORS':e.message)}
+   p.status='estratta';p.err=(err0+msg).replace(/^ · /,'');renderEd();saveEd()}}
+ finally{extBusy=false;const msg=ko?'Tulipani: '+ok+' pagine ok, '+ko+' con problemi':'Tulipani descritti ('+ok+(ok===1?' pagina)':' pagine)');
+  if(KA)try{await KA.stop({done:document.hidden?msg:''})}catch(e){}
+  toast(msg)}}
+$('#edTulAll').onclick=()=>runTulips(ed.pages.slice());
 async function extractPage(p){
  const useOcr=!!(Ocr&&(S.engine==='ocr'||S.engine==='ocrapi')),hyb=useOcr&&S.engine==='ocrapi';
  if(hyb&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
