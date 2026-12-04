@@ -129,6 +129,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
   <button id="bMenu" aria-label="Menu">☰</button>
   <div class="t" id="bkName">Roadbook</div>
   <div class="gps" id="gps"><i></i><span id="gpsT">GPS off</span></div>
+  <button id="bVoice" aria-label="Guida vocale">🔇</button>
   <button id="bMap">Mappa</button>
  </header>
  <div class="dash">
@@ -212,6 +213,10 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <p class="hint">Se il trip segna 9,80 km su una tratta di 10,00 metti +2.</p>
    <label>Precisione GPS minima (m)<input id="sAcc" type="number" step="1" inputmode="numeric"></label>
    <label style="display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink)"><input id="sSync" type="checkbox" style="width:24px;height:24px"> Allinea il trip al km della nota quando confermo</label>
+   <h3 style="margin:18px 0 4px">Guida vocale</h3>
+   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input id="sVoice" type="checkbox" style="width:24px;height:24px"> Annuncia le note a voce</label>
+   <label>Preavviso<select id="sVoiceDist"><option value="100">100 m</option><option value="200">200 m</option><option value="300">300 m</option></select></label>
+   <p class="hint">Avvisa in anticipo (di più se vai veloce, così la frase finisce prima del punto) e di nuovo sul punto. Tocca la nota corrente per riascoltarla.</p>
   </div>
   <p class="hint" id="appVer"></p>
   <p class="hint">Tasti (telecomando Bluetooth/tastiera): ▶ / ↓ / PagGiù = nota successiva · ◀ / ↑ / PagSu = precedente · Invio / Spazio = conferma · + / − = trip ±10 m.</p>
@@ -249,7 +254,7 @@ const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const APPVER='__APP_VERSION__';
 const plug=n=>{if(!NATIVE)return null;try{if(Capacitor.isPluginAvailable&&!Capacitor.isPluginAvailable(n))return null;return Capacitor.registerPlugin?Capacitor.registerPlugin(n):(Capacitor.Plugins&&Capacitor.Plugins[n])||null}catch(e){return null}};
-const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera'),KA=plug('KeepAlive');
+const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera'),KA=plug('KeepAlive'),VC=plug('Voice'),AppP=plug('App');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
 const blobUrls=new WeakMap();
@@ -266,7 +271,7 @@ const DB={db:null,
  all(st){return this.tx(st,'readonly',s=>s.getAll())}};
 
 // ---------- stato ----------
-const DEF_SET={api:'',model:'',token:'',calib:0,maxAcc:25,sync:true,engine:'api',noThink:false};
+const DEF_SET={api:'',model:'',token:'',calib:0,maxAcc:25,sync:true,engine:'api',noThink:false,voice:false,voiceDist:200};
 let S={...DEF_SET};
 let st={bookId:null,idx:0,odo:0,trackId:null,theme:'night',reverse:false};
 let book=null,track=null,running=false,watchId=null,last=null,lastFix=null,spd=null,cap=null,wakeLock=null,dirtyTrk=false,saveT=null;
@@ -373,6 +378,7 @@ function render(){
  for(let j=i;j<Math.min(n.length,i+6);j++){const e=document.getElementById('r'+j);if(e)e.textContent=n[j].km!=null?(n[j].km-st.odo>=0?'→ ':'↶ ')+fmt(Math.abs(n[j].km-st.odo)):''}
  const b=$('#bRun');b.textContent=running?'■ Stop':'▶ Avvia';b.classList.toggle('pri',!running);
  $('#bkName').textContent=book?book.name:'Nessun roadbook';
+ voiceTick();
 }
 function renderList(){
  const n=notes(),L=$('#list');
@@ -383,14 +389,14 @@ function renderList(){
   '<li data-i="'+n.length+'" class="'+(st.idx>=n.length?'cur':'')+'"><div class="nh"><b>■</b><span>Fine roadbook</span></div></li>';
 }
 function scrollCur(smooth=true){const L=$('#list'),e=L.querySelector('li[data-i="'+st.idx+'"]');if(!e)return;const prev=e.previousElementSibling;const off=prev?Math.min(70,prev.offsetHeight*.35):8;L.scrollTo({top:Math.max(0,e.offsetTop-off),behavior:smooth?'smooth':'auto'})}
-function go(d){const max=notes().length;const v=Math.max(0,Math.min(max,st.idx+d));if(v===st.idx)return;st.idx=v;renderList();render();scrollCur();saveSoon()}
+function go(d){const max=notes().length;const v=Math.max(0,Math.min(max,st.idx+d));if(v===st.idx)return;st.idx=v;renderList();render();scrollCur();saveSoon();voiceAnnounce('nav')}
 function confirmNote(){
  const n=notes();if(st.idx>=n.length)return;
  const undo={idx:st.idx,odo:st.odo},x=n[st.idx];let mark=null;
  if(S.sync&&x.km!=null)st.odo=x.km;
  if(track&&lastFix){mark={la:lastFix.la,lo:lastFix.lo,n:x.n??st.idx+1,t:Date.now(),km:+st.odo.toFixed(3)};track.marks.push(mark);dirtyTrk=true}
  st.idx++;try{navigator.vibrate?.(60)}catch(e){}
- renderList();render();scrollCur();saveSoon();
+ renderList();render();scrollCur();saveSoon();voiceAnnounce('confirm');
  toast('Nota '+(x.n??undo.idx+1)+' confermata','Annulla',()=>{st.idx=undo.idx;st.odo=undo.odo;if(mark){const k=track.marks.indexOf(mark);if(k>=0)track.marks.splice(k,1);dirtyTrk=true}renderList();render();scrollCur();saveSoon()});
 }
 function adj(d){st.odo=Math.round((st.odo+d)*1000)/1000;render();saveSoon()}
@@ -398,13 +404,70 @@ function hold(el,fn){let t1,t2;const stop=()=>{clearTimeout(t1);clearInterval(t2
 hold($('#bMinus'),()=>adj(-.01));hold($('#bPlus'),()=>adj(.01));
 $('#bPrev').onclick=()=>go(-1);$('#bNext').onclick=()=>go(1);$('#bOk').onclick=confirmNote;
 $('#bRun').onclick=()=>running?stopGps():startGps();
-$('#list').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&e.target.tagName==='IMG'&&+li.dataset.i===st.idx){const x=notes()[st.idx];if(x?.img){openViewer(x.img);return}}if(!li||e.target.closest('button'))return;const i=+li.dataset.i;if(i!==st.idx){st.idx=i;renderList();render();scrollCur();saveSoon()}});
+$('#list').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li&&e.target.tagName==='IMG'&&+li.dataset.i===st.idx){const x=notes()[st.idx];if(x?.img){openViewer(x.img);return}}if(!li||e.target.closest('button'))return;const i=+li.dataset.i;if(i===st.idx&&S.voice){voiceAnnounce('repeat');return}if(i!==st.idx){st.idx=i;renderList();render();scrollCur();saveSoon()}});
 $('#odo').onclick=async()=>{const v=await ask('Imposta trip (km)',st.odo.toFixed(2),{type:'text',mode:'decimal'});const x=num(v);if(x!=null){st.odo=x;render();saveState()}};
 addEventListener('keydown',e=>{
  if(!$('#v-nav').classList.contains('on')||$('#viewer').classList.contains('on')||document.querySelector('dialog[open]')||e.target.closest('input,textarea,select'))return;
  const k=e.key;
  if(KEYS.next.includes(k))go(1);else if(KEYS.prev.includes(k))go(-1);else if(KEYS.ok.includes(k))confirmNote();else if(KEYS.plus.includes(k))adj(.01);else if(KEYS.minus.includes(k))adj(-.01);else return;
  e.preventDefault()});
+
+// ---------- guida vocale ----------
+// Frasi brevi in italiano; il preavviso cresce con la velocità perché la frase finisca prima del punto.
+const VS={idx:-1,pre:false,pre2:false,now:false,preFor:-1,busy:false,queued:null,gen:0};
+function spokenText(x){let t=String(x?.text||'').replace(/↳|\(LLM\)/g,'').replace(/\bDX\b/g,'destra').replace(/\bSX\b/g,'sinistra').replace(/\bkm\.?\s*/gi,'').replace(/\s+/g,' ').trim();
+ return t.replace(/^[,;.\s]+|[,;\s]+$/g,'')}
+function shortText(x){const t=spokenText(x);const c=t.split(/[;,.(]/)[0].trim();const w=c.split(' ');return w.length>7?w.slice(0,7).join(' '):c}
+function noteLabel(x,i){return x?.n!=null?'nota '+x.n:'nota '+(i+1)}
+function distWords(m){if(m>=1000){const k=Math.round(m/100)/10;return String(k).replace('.',',')+(k===1?' chilometro':' chilometri')}const r=m>=200?Math.round(m/50)*50:Math.max(10,Math.round(m/10)*10);return r+' metri'}
+const sayDur=t=>String(t).split(/\s+/).filter(Boolean).length/2.5+.6; // secondi
+const vSpeed=()=>Math.max(3,(running&&spd!=null?spd:30)/3.6); // m/s (minimo ~11 km/h)
+const nowDist=()=>Math.max(30,vSpeed()*1.5);
+function warn(x){return x?.danger>0?'Attenzione! ':''}
+function speakNow(text,flush){if(!S.voice||!text)return;
+ if(VC){if(VS.busy&&!flush){VS.queued=text;return}const g=++VS.gen;VS.busy=true;VS.queued=null;
+  VC.speak({text,flush:!!flush}).catch(()=>{}).then(()=>{if(g!==VS.gen)return;VS.busy=false;const q=VS.queued;VS.queued=null;if(q)speakNow(q)});return}
+ try{if(!window.speechSynthesis)return;if(flush)speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='it-IT';u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function voiceReset(){if(VS.idx!==st.idx){VS.idx=st.idx;VS.pre=VS.preFor===st.idx;VS.pre2=VS.now=false;VS.preFor=-1}}
+// distanza (m) alla nota corrente secondo trip e km del roadbook
+function remM(){const x=notes()[st.idx];return x&&x.km!=null?(x.km-st.odo)*1000:null}
+function nextGapM(){const n=notes(),a=n[st.idx],b=n[st.idx+1];return a&&b&&a.km!=null&&b.km!=null?(b.km-a.km)*1000:null}
+function preDist(text){return Math.max(S.voiceDist||200,vSpeed()*(sayDur(text)+3))}
+// prima frase della lista che si riesce a dire nel tempo disponibile (secondi)
+const fit=(opts,avail)=>opts.find(t=>t&&sayDur(t)<=avail)||null;
+function voiceAnnounce(why){if(!S.voice)return;voiceReset();const n=notes(),x=n[st.idx];
+ if(!x){if(why!=='nav'||st.idx>=n.length)speakNow('Fine del roadbook',true);return}
+ const r=remM(),full=warn(x)+spokenText(x),sh=warn(x)+shortText(x),lab=noteLabel(x,st.idx),Lab=lab.charAt(0).toUpperCase()+lab.slice(1);
+ if(why==='repeat'){speakNow(r!=null&&r>0?'Tra '+distWords(r)+': '+(full||lab):(full||Lab),true);return}
+ if(VS.now)return; // "Ora: …" già detto per questa nota
+ if(r==null||r<=0){speakNow(full||Lab,true);return}
+ const v=vSpeed(),avail=(r-nowDist())/v-.5;
+ const t=fit([Lab+', tra '+distWords(r)+(full?': '+full:''),'Tra '+distWords(r)+': '+(sh||lab),sh],avail);
+ if(!t)return; // non c'è tempo: arriverà "Ora: …" sul punto
+ if(r<=preDist(t))VS.pre=true;speakNow(t,true)}
+function voiceTick(){if(!S.voice||!running)return;voiceReset();const n=notes(),x=n[st.idx],r=remM();if(!x||r==null)return;
+ const v=vSpeed(),full=warn(x)+spokenText(x),sh=warn(x)+shortText(x),lab=noteLabel(x,st.idx),nowD=nowDist(),g=nextGapM(),y=n[st.idx+1],ty=y?warn(y)+shortText(y):'';
+ const close=g!=null&&ty&&g<preDist(ty)+nowDist(); // nota successiva troppo vicina per un suo preavviso
+ if(!VS.now&&r<=nowD){VS.now=VS.pre=VS.pre2=true;
+  const t=fit(close?['Ora: '+(sh||lab)+', poi tra '+distWords(g)+': '+ty,'Ora: '+(shortText(x)||lab)+', poi '+shortText(y)]:[],(Math.max(0,r)+g)/v-.5)||'Ora: '+(sh||lab);
+  if(close&&t.includes(', poi '))VS.preFor=st.idx+1;speakNow(t,true);return}
+ if(!VS.pre&&r<=preDist(full)){VS.pre=true;const avail=(r-nowD)/v-.5,D='Tra '+distWords(r)+': ';
+  const t=fit(close?[D+(full||lab)+', poi dopo '+distWords(g)+': '+ty,D+(sh||lab)+', poi '+shortText(y),D+(full||lab),D+(sh||lab)]:[D+(full||lab),D+(sh||lab)],avail);
+  if(t){if(t.includes(', poi '))VS.preFor=st.idx+1;speakNow(t)}return}
+ if(VS.pre&&!VS.pre2&&x.danger>=3&&r<=preDist(sh)/2){VS.pre2=true;const t='Attenzione! '+(shortText(x)||lab);if(sayDur(t)<(r-nowD)/v-.5)speakNow(t)}}
+function voiceUi(){const b=$('#bVoice');b.textContent=S.voice?'🔊':'🔇';b.classList.toggle('pri',!!S.voice);if(!S.voice){VS.queued=null;try{VC?VC.stop():window.speechSynthesis?.cancel()}catch(e){}}}
+$('#bVoice').onclick=()=>{S.voice=!S.voice;DB.put('kv',S,'settings').catch(()=>{});voiceUi();toast(S.voice?'Guida vocale attiva':'Guida vocale spenta');if(S.voice){VS.idx=-1;voiceAnnounce('repeat')}};
+
+// ---------- tasto Indietro (APK) ----------
+// dalle schermate figlie torna alla navigazione; dalla navigazione chiede prima di uscire
+async function onBack(){
+ if($('#viewer').classList.contains('on')){closeViewer();return}
+ const d=document.querySelector('dialog[open]');if(d){d.close();return}
+ const v=document.querySelector('.view.on');
+ if(v&&v.id!=='v-nav'){const b=v.querySelector('header.bar button');if(b)b.click();else show('nav');return}
+ if(await ask(running?'Uscire? Il trip resta attivo in background e continua a registrare la traccia.':'Uscire dall\'app?',null,{input:false,ok:'Esci'})){
+  saveState();await flushTrack();try{running?await AppP.minimizeApp():await AppP.exitApp()}catch(e){}}}
+if(AppP)try{AppP.addListener('backButton',()=>{onBack()})}catch(e){}
 
 // ---------- menu ----------
 $('#bMenu').onclick=()=>$('#menu').showModal();
@@ -917,8 +980,8 @@ async function nanoStatusUi(){
 $('#sNanoDl').onclick=async()=>{$('#sNanoDl').hidden=true;try{await nanoDownload();toast('Gemini Nano pronto')}catch(e){toast('Download non riuscito: '+(e.message||e))}nanoStatusUi()};
 
 // ---------- impostazioni ----------
-function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sEngine').value=S.engine||'api';$('#sNoThink').checked=!!S.noThink;$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS],['Fotocamera',Cam]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
-$('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api',noThink:$('#sNoThink').checked};DB.put('kv',S,'settings').catch(()=>{})});
+function openSet(){$('#sApi').value=S.api;$('#sModel').value=S.model;$('#sToken').value=S.token;$('#sCalib').value=S.calib;$('#sAcc').value=S.maxAcc;$('#sSync').checked=!!S.sync;$('#sVoice').checked=!!S.voice;$('#sVoiceDist').value=String(S.voiceDist||200);$('#sEngine').value=S.engine||'api';$('#sNoThink').checked=!!S.noThink;$('#sNanoBox').hidden=!(Nano||Ocr);$('#sNanoWeb').hidden=!!(Nano||Ocr);$('#appVer').textContent=NATIVE?'App Android v'+APPVER+' · plugin: '+[['GPS background',BGeo],['OCR',Ocr],['Gemini Nano',Nano],['Condivisione',SH&&FS],['Fotocamera',Cam],['Voce',VC],['Tasto Indietro',AppP]].map(([k,v])=>k+(v?' ✓':' ✗')).join(', '):'Versione web (PWA)';nanoStatusUi();show('set')}
+$('#v-set').addEventListener('change',()=>{S={api:$('#sApi').value.trim(),model:$('#sModel').value.trim().replace(/^models\//,''),token:$('#sToken').value.trim(),calib:num($('#sCalib').value)||0,maxAcc:num($('#sAcc').value)||25,sync:$('#sSync').checked,engine:$('#sEngine').value||'api',noThink:$('#sNoThink').checked,voice:$('#sVoice').checked,voiceDist:+$('#sVoiceDist').value||200};voiceUi();DB.put('kv',S,'settings').catch(()=>{})});
 $('#sTest').onclick=async()=>{const o=$('#sTestR');if(!$('#sApi').value.trim()){o.textContent='Inserisci prima l\'URL base';return}o.textContent='…';try{const base=$('#sApi').value.trim().replace(/\/+$/,''),tok=$('#sToken').value.trim();const r=await fetch(base+'/models',{headers:isAnthropic(base)?{'x-api-key':tok,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}:(tok?{Authorization:'Bearer '+tok}:{})});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
  const ids=[...new Set((j.data||j.models||[]).map(m=>String(m.id||m.name||'').replace(/^models\//,'')).filter(Boolean))].filter(i=>!/embed|tts|imagen|veo|aqa|audio|live/i.test(i)).sort((a,b)=>(/flash/i.test(b)-/flash/i.test(a))||b.localeCompare(a,undefined,{numeric:true}));
  const sel=$('#sModelSel');sel.innerHTML='<option value="">— '+ids.length+' modelli —</option>'+ids.map(i=>'<option value="'+esc(i)+'"'+(i===$('#sModel').value?' selected':'')+'>'+esc(i)+'</option>').join('');$('#sModelL').hidden=!ids.length;o.textContent='OK: '+ids.length+' modelli';}catch(e){o.textContent='Errore: '+(e.message.includes('fetch')?'rete o CORS':e.message)}};
@@ -963,7 +1026,7 @@ $('#mDel').onclick=async()=>{if(!mapTr)return;if(!await ask('Eliminare la tracci
  try{await DB.open()}catch(e){toast('Archivio locale non disponibile');return}
  S={...DEF_SET,...(await DB.get('kv','settings').catch(()=>null)||{})};
  st={...st,...(await DB.get('kv','state').catch(()=>null)||{})};
- applyTheme();
+ applyTheme();voiceUi();
  if(st.bookId)book=await DB.get('books',st.bookId)||null;
  if(st.trackId)track=await DB.get('tracks',st.trackId)||null;
  renderList();render();scrollCur(false);
