@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GeminiNanoPlugin.class);
         registerPlugin(TextOcrPlugin.class);
+        registerPlugin(KeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
         // Android 13+: serve il permesso notifiche per la notifica fissa del GPS in background.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

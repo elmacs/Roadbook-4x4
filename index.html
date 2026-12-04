@@ -249,7 +249,7 @@ const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const APPVER='__APP_VERSION__';
 const plug=n=>{if(!NATIVE)return null;try{if(Capacitor.isPluginAvailable&&!Capacitor.isPluginAvailable(n))return null;return Capacitor.registerPlugin?Capacitor.registerPlugin(n):(Capacitor.Plugins&&Capacitor.Plugins[n])||null}catch(e){return null}};
-const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera');
+const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera'),KA=plug('KeepAlive');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
 const blobUrls=new WeakMap();
@@ -279,7 +279,7 @@ setInterval(flushTrack,15000);
 // ---------- UI comuni ----------
 let tt;
 function toast(msg,action,fn){const t=$('#toast');t.innerHTML='<span>'+esc(msg)+'</span>'+(action?'<button id="tAct">'+esc(action)+'</button>':'');t.classList.add('on');if(action)$('#tAct').onclick=()=>{t.classList.remove('on');fn()};clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),action?6000:3000)}
-function ask(title,val,opt={}){return new Promise(res=>{const d=$('#dlg'),i=$('#dlgI');$('#dlgT').textContent=title;i.hidden=opt.input===false;i.type=opt.type||'text';i.inputMode=opt.mode||'';i.value=val??'';
+function ask(title,val,opt={}){return new Promise(res=>{const d=$('#dlg'),i=$('#dlgI');$('#dlgT').textContent=title;i.hidden=opt.input===false;i.type=opt.type||'text';i.inputMode=opt.mode||'';i.value=val??'';$('#dlgOk').textContent=opt.ok||'OK';$('#dlgNo').textContent=opt.no||'Annulla';
  const done=v=>{d.close();$('#dlgF').onsubmit=null;res(v)};
  $('#dlgF').onsubmit=e=>{e.preventDefault();done(opt.input===false?true:i.value)};$('#dlgNo').onclick=()=>done(null);d.oncancel=()=>done(null);
  d.showModal();if(opt.input!==false)setTimeout(()=>i.select(),60)})}
@@ -484,7 +484,7 @@ $('#bCam').onclick=async()=>{
  catch(e){if(!/cancel|annull/i.test(e.message||''))toast('Fotocamera: '+(e.message||e))}};
 $('#edFile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 $('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){const p=ed.pages[+e.target.closest('.pg').dataset.i];if(p)openViewer(p.blob);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
- if(a==='ext')await extractPage(p);
+ if(a==='ext'){if(p.status==='estratta'&&!await ask('Pagina già estratta: una nuova estrazione sostituisce le sue note, comprese le correzioni fatte a mano. Continuare?',null,{input:false,ok:'Rifai'}))return;await runExtract([p])}
  else if(a==='json')await importJson(p);
  else if(a==='raw'){const d=$('#rdlg');$('#rInfo').textContent=(p.finish?'Motivo di fine: '+p.finish+' · ':'')+(p.raw||'').length+' caratteri';$('#rTxt').value=p.raw||'';d.showModal()}
  else if(a==='slice'){const v=String(await ask('Griglia: righe x colonne (es. 6 oppure 4x3; aggiungi "c" per leggere per colonne, es. 8x2c)','4x3')||'').trim().toLowerCase();const m=v.match(/^(\d+)\s*(?:[x×*]\s*(\d+))?\s*(c?)$/);const R=m?+m[1]:0,C=m?+(m[2]||1):0;if(R>0&&C>0&&R*C<=60){const boxes=[];if(m[3])for(let c=0;c<C;c++)for(let r=0;r<R;r++)boxes.push([c/C,r/R,(c+1)/C,(r+1)/R]);else for(let r=0;r<R;r++)for(let c=0;c<C;c++)boxes.push([c/C,r/R,(c+1)/C,(r+1)/R]);const imgs=await cropAll(p.blob,boxes);placeNotes(p,imgs.map(img=>({img,km:null,partial:null,cap:null,text:'',danger:0,n:null})));p.status='divisa';p.err='';renderEd();saveEd()}}
@@ -493,7 +493,23 @@ $('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){co
  else if(a==='delp'){if(await ask('Eliminare la pagina e le sue note?',null,{input:false})){ed.notes=ed.notes.filter(x=>x.page!==p.id);ed.pages.splice(i,1);renderEd();saveEd()}}});
 $('#rClose').onclick=()=>$('#rdlg').close();
 $('#rCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('#rTxt').value);toast('Risposta copiata')}catch(e){$('#rTxt').select();toast('Seleziona e copia il testo')}};
-$('#edExtAll').onclick=async()=>{for(const p of ed.pages){if(p.status!=='estratta')await extractPage(p)}toast('Estrazione completata')};
+$('#edExtAll').onclick=async()=>{if(!ed.pages.length)return;let todo=ed.pages.filter(p=>p.status!=='estratta');
+ if(!todo.length){if(!await ask('Tutte le pagine sono già estratte: una nuova estrazione sostituisce tutte le note, comprese le correzioni fatte a mano. Continuare?',null,{input:false,ok:'Rifai tutto'}))return;todo=ed.pages.slice()}
+ await runExtract(todo)};
+// estrazione con servizio in primo piano (APK): continua anche con l'app in background o lo schermo spento
+let extBusy=false;
+async function runExtract(pages){
+ if(extBusy){toast('Estrazione già in corso');return}
+ const needApi=!(Ocr&&S.engine==='ocr')&&!(Nano&&S.engine==='nano');if(needApi&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
+ extBusy=true;
+ const tot=pages.length,lbl=i=>'Estrazione pagina '+(i+1)+'/'+tot+'…';
+ if(KA)try{await KA.start({text:lbl(0)})}catch(e){}
+ let ok=0,ko=0;
+ try{for(let i=0;i<pages.length;i++){const p=pages[i];if(!ed.pages.includes(p))continue;if(KA&&i)try{await KA.update({text:lbl(i)})}catch(e){}
+   await extractPage(p);if(p.status==='estratta')ok++;else ko++}}
+ finally{extBusy=false;const msg=ko?'Estrazione finita: '+ok+' pagine ok, '+ko+' con errori':'Estrazione completata ('+ok+(ok===1?' pagina)':' pagine)');
+  if(KA)try{await KA.stop({done:document.hidden?msg:''})}catch(e){}
+  if(tot>1||ko)toast(msg)}}
 async function rotateBlob(b){const bmp=await createImageBitmap(b);const c=document.createElement('canvas');c.width=bmp.height;c.height=bmp.width;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(bmp,0,0);bmp.close?.();return toBlob(c,'image/jpeg',.9)}
 // ---------- rilevamento automatico della griglia ----------
 async function rotatedCanvas(blob,angle,maxSide){
@@ -534,34 +550,79 @@ async function detectGrid(blob){
   for(const sh of [-.025,-.016,-.008,0,.008,.016,.025]){for(let y=0;y<H;y++){let t=0;for(let x=0;x<W;x++){const yy=y+Math.round(sh*(x-W/2));if(yy>=0&&yy<H)t+=dH[yy*W+x]}if(t>rp[y])rp[y]=t}}
   const hl=linePeaks(rp,.5*W,.3*W,Math.max(4,H*.02),Math.max(5,Math.round(H*.008)));
   if(hl.length<2)return null;
-  const bands=[];
-  for(let i=0;i+1<hl.length;i++){const y0=hl[i],y1=hl[i+1];if(y1-y0<H*.05)continue;
-   const m=Math.max(3,(y1-y0)*.1),a=Math.round(y0+m),b=Math.round(y1-m),hg=b-a,yc=(a+b)/2,cp=new Array(W).fill(0);
+  const bandAt=(y0,y1)=>{const m=Math.max(3,(y1-y0)*.1),a=Math.round(y0+m),b=Math.round(y1-m),hg=b-a,yc=(a+b)/2,cp=new Array(W).fill(0);
    for(const sh of [-.08,-.06,-.04,-.02,0,.02,.04,.06,.08]){const c2=new Array(W).fill(0);
     for(let y=a;y<b;y++){const off=Math.round(sh*(y-yc)),row=y*W;for(let x=0;x<W;x++){const xx=x+off;if(xx>=0&&xx<W)c2[x]+=dV[row+xx]}}
     for(let x=0;x<W;x++)if(c2[x]>cp[x])cp[x]=c2[x]}
    const vl=linePeaks(cp,.8*hg,.5*hg,Math.max(4,W*.02),Math.max(5,Math.round(W*.008)));
    const v2=[];for(const q of vl)if(!v2.length||q-v2[v2.length-1]>W*.08)v2.push(q);
-   bands.push({y0:y0/H,y1:y1/H,vl:v2})}
+   return{y0:y0/H,y1:y1/H,vl:v2,cp,hg}};
+  // copertura di una linea orizzontale tra x0 e x1 (pixel), con piccola inclinazione
+  const hCover=(y,x0,x1)=>{x0=Math.round(x0);x1=Math.round(x1);if(x1<=x0)return 0;let best=0;
+   for(const sh of [-.025,-.016,-.008,0,.008,.016,.025]){let t=0;for(let x=x0;x<x1;x++){let hit=0;for(let d=-3;d<=3&&!hit;d++){const yy=Math.round(y+d+sh*(x-W/2));if(yy>=0&&yy<H&&dH[yy*W+x])hit=1}t+=hit}if(t>best)best=t}
+   return best/(x1-x0)};
+  let lines=hl.slice();
+  {// righe alte il doppio: linea orizzontale presente solo in parte (vignetta alta due righe)
+   const hs=[];for(let i=0;i+1<lines.length;i++)if(lines[i+1]-lines[i]>=H*.05)hs.push(lines[i+1]-lines[i]);hs.sort((p,q)=>p-q);const hm=hs.length?hs[hs.length>>1]:0;
+   if(hm){const add=[];for(let i=0;i+1<lines.length;i++){const y0=lines[i],y1=lines[i+1];if(y1-y0<hm*1.6)continue;
+     // cerca, colonna per colonna, un tratto di linea continuo dove ci si aspetta il bordo della riga
+     const b0=bandAt(y0,y1),xs=b0.vl.length>=2?b0.vl:[0,W-1];let q=-1,qc=0;
+     for(let y=Math.round(y0+hm*.75);y<=Math.round(Math.min(y1-hm*.5,y0+hm*1.25));y+=2)for(let k=0;k+1<xs.length;k++){const w=xs[k+1]-xs[k];if(w<W*.08)continue;const cv=hCover(y,xs[k]+w*.12,xs[k+1]-w*.12);if(cv>qc){qc=cv;q=y}}
+     if(q>=0&&qc>=.8)add.push(q)}
+    if(add.length)lines=[...lines,...add].sort((p,q)=>p-q)}}
+  const bands=[];
+  for(let i=0;i+1<lines.length;i++){const y0=lines[i],y1=lines[i+1];if(y1-y0<H*.05)continue;bands.push(bandAt(y0,y1))}
   // righe senza divisori verticali (intestazione, bordo del foglio) scartate se le altre li hanno
   let kept=bands.filter(b=>b.vl.length>=2);if(kept.length<Math.max(1,bands.length/2))kept=bands;
-  {const c0={};kept.forEach(b=>c0[b.vl.length]=(c0[b.vl.length]||0)+1);const md=+Object.keys(c0).sort((a,b)=>c0[b]-c0[a]||b-a)[0];
-   if(md>=3){const ms=kept.filter(b=>b.vl.length===md),inner=[];for(let k=1;k<md-1;k++)inner.push(ms.reduce((t,b)=>t+b.vl[k],0)/ms.length);
-    kept=kept.filter(b=>b.vl.length===md||b.vl.some(q=>inner.some(r=>Math.abs(q-r)<W*.05)))}}
-  // schema di colonne comune: il numero di divisori più frequente
-  const cnt={};kept.forEach(b=>cnt[b.vl.length]=(cnt[b.vl.length]||0)+1);
-  const mode=+Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||b-a)[0];
-  const ref=[];if(mode>=2){const ms=kept.filter(b=>b.vl.length===mode);for(let k=0;k<mode;k++)ref.push(ms.reduce((t,b)=>t+b.vl[k],0)/ms.length)}
-  const out=kept.map(b=>{let v=b.vl;
-   if(mode>=2&&v.length!==mode){const pick=ref.map(r=>{let best=null;for(const q of v)if(Math.abs(q-r)<W*.05&&(best==null||Math.abs(q-r)<Math.abs(best-r)))best=q;return best});v=pick.map((q,k)=>q??ref[k])}
+  // schema di colonne comune: posizioni dei divisori presenti in buona parte delle righe
+  const colsOf=bs=>{const all=[];bs.forEach(b=>b.vl.forEach(q=>all.push(q)));all.sort((p,q)=>p-q);const cl=[];
+   for(const q of all){const c=cl[cl.length-1];if(c&&q-c.s/c.n<W*.03){c.s+=q;c.n++}else cl.push({s:q,n:1})}
+   const need=bs.length>=3?Math.ceil(bs.length*.4):1;return cl.filter(c=>c.n>=need).map(c=>c.s/c.n)};
+  {const rf=colsOf(kept);
+   if(rf.length>=3){const inner=rf.slice(1,-1),ins=kept.filter(b=>b.vl.some(q=>inner.some(r=>Math.abs(q-r)<W*.05)));
+    const hmd=ins.length?ins.reduce((t,b)=>t+b.y1-b.y0,0)/ins.length:0;
+    // fascia con i soli bordi esterni allineati alla griglia e alta come le altre: vignetta larga (celle fuse), non intestazione
+    const wide=b=>b.vl.length>=2&&b.vl.every(q=>!inner.some(r=>Math.abs(q-r)<W*.05))&&Math.abs(b.vl[0]-rf[0])<W*.03&&Math.abs(b.vl[b.vl.length-1]-rf[rf.length-1])<W*.03&&b.y1-b.y0>=hmd*.6;
+    kept=kept.filter(b=>b.vl.some(q=>inner.some(r=>Math.abs(q-r)<W*.05))||wide(b))}}
+  const ref=colsOf(kept),mode=ref.length;
+  const out=kept.map(b=>{let v=b.vl,vf=v;
+   if(mode>=2&&!(v.length===mode&&v.every((q,k)=>Math.abs(q-ref[k])<W*.05))){const pick=ref.map(r=>{let best=null;for(const q of v)if(Math.abs(q-r)<W*.05&&(best==null||Math.abs(q-r)<Math.abs(best-r)))best=q;return best});
+    // divisore interno mancante: lo rimetto solo se c'è almeno una traccia di linea, altrimenti le celle sono fuse
+    v=pick.map((q,k)=>{if(q!=null)return q;if(k===0||k===ref.length-1)return ref[k];const r=Math.round(ref[k]),d=Math.round(W*.012);let mx=0;for(let x=Math.max(0,r-d);x<=Math.min(W-1,r+d);x++)mx=Math.max(mx,b.cp[x]);return mx>=.35*b.hg?ref[k]:null}).filter(q=>q!=null);vf=pick.map((q,k)=>q??ref[k])}
    const cells=[];for(let k=0;k+1<v.length;k++)cells.push([v[k]/W,v[k+1]/W]);
    const x0=v.length>=2?v[0]/W:0,x1=v.length>=2?v[v.length-1]/W:1;
-   return{y0:b.y0,y1:b.y1,x0,x1,cells:cells.length?cells:[[x0,x1]]}});
+   const fine=[];for(let k=0;k+1<vf.length;k++)fine.push([vf[k]/W,vf[k+1]/W]);
+   return{y0:b.y0,y1:b.y1,x0,x1,cells:cells.length?cells:[[x0,x1]],fine:fine.length?fine:[[x0,x1]],wide:mode>=3&&cells.length<=1}});
+  // celle fuse in verticale: tra due righe consecutive manca il tratto di linea sopra la cella
+  for(let i=1;i<out.length;i++){const up=out[i-1],b=out[i];if(Math.abs(up.y1-b.y0)>.004)continue;
+   b.cells.forEach(c=>{const q=up.cells.find(u=>Math.abs(u[0]-c[0])<.02&&Math.abs(u[1]-c[1])<.02);if(!q)return;const w=c[1]-c[0];
+    if(hCover(b.y0*H,(c[0]+w*.12)*W,(c[1]-w*.12)*W)<.5)c[2]=1})}
+  // riga in cui tutte le celle risultano fuse con quelle sopra: la linea non c'era, si riunisce alla precedente
+  for(let i=out.length-1;i>0;i--){const b=out[i];if(b.cells.length&&b.cells.every(c=>c[2])&&b.cells.length===out[i-1].cells.length){out[i-1].y1=b.y1;out.splice(i,1)}}
   const bands2=out;
   return bands2.length?{angle:bestA,bands:bands2}:null;
  }catch(e){return null}}
-function gridBoxes(g,extra){const bs=g.bands.slice();if(extra&&bs.length){const l=bs[bs.length-1],h=bs.reduce((t,b)=>t+b.y1-b.y0,0)/bs.length;if(l.y1+h*.9<=1)bs.push({...l,y0:l.y1,y1:Math.min(1,l.y1+h)})}
- const cells=[],rows=[];for(const b of bs){rows.push([b.x0,b.y0,b.x1,b.y1]);for(const c of b.cells)cells.push([c[0],b.y0,c[1],b.y1])}return{cells,rows}}
+function gridBoxes(g,extra){const bs=g.bands.slice();if(extra&&bs.length){const l=bs[bs.length-1],h=bs.reduce((t,b)=>t+b.y1-b.y0,0)/bs.length;if(l.y1+h*.9<=1)bs.push({...l,y0:l.y1,y1:Math.min(1,l.y1+h),cells:l.cells.map(c=>[c[0],c[1]]),fine:(l.fine||l.cells).map(c=>[c[0],c[1]]),wide:l.wide})}
+ // c[2]: cella fusa con quella sopra (si allunga la cella della riga precedente)
+ const cells=[],rows=[],wide=new Set(),fine=[];let prev=[];for(const b of bs){rows.push([b.x0,b.y0,b.x1,b.y1]);const cur=[];
+  for(const c of (b.fine||b.cells))fine.push([c[0],b.y0,c[1],b.y1]);
+  for(const c of b.cells){const pi=c[2]?prev.find(i=>Math.abs(cells[i][0]-c[0])<.02&&Math.abs(cells[i][2]-c[1])<.02):undefined;
+   if(pi!=null){cells[pi][3]=b.y1;cur.push(pi)}else{cells.push([c[0],b.y0,c[1],b.y1]);if(b.wide)wide.add(cells.length-1);cur.push(cells.length-1)}}prev=cur}
+ // parti di una casella fusa: le celle della griglia regolare che vi cadono dentro
+ const parts=new Map();cells.forEach((c,i)=>{const ps=fine.filter(q=>{const x=(q[0]+q[2])/2,y=(q[1]+q[3])/2;return x>c[0]&&x<c[2]&&y>c[1]&&y<c[3]});if(ps.length>1)parts.set(i,ps)});
+ return{cells,rows,wide,parts}}
+// caselle fuse: si dividono nelle parti se ognuna ha il suo numero di vignetta (OCR), altrimenti restano unite.
+// Senza OCR: comportamento classico (griglia regolare) e fasce larghe scartate.
+function resolveGrid(gb,words){
+ if(!gb.parts||(!gb.parts.size&&!gb.wide.size))return gb;
+ const isN=w=>/^0*\d{2,3}$/.test(String(w.text).trim());
+ const hasNum=q=>!!words&&words.some(w=>isN(w)&&w.cx>=q[0]-.005&&w.cx<=q[0]+(q[2]-q[0])*.5&&w.cy>=q[1]-.02&&w.cy<=q[1]+(q[3]-q[1])*.35);
+ const cells=[],wide=new Set(),merged=[];
+ gb.cells.forEach((c,i)=>{const ps=gb.parts.get(i);
+  if(gb.wide.has(i)&&!(words&&(hasNum(c)||(ps&&ps.some(hasNum)))))return; // fascia larga senza numero: intestazione o spazio vuoto
+  if(ps&&(!words||ps.every(hasNum))){ps.forEach(q=>cells.push(q));return}
+  cells.push(c);if(ps)merged.push(cells.length-1)});
+ return{...gb,cells,wide,merged,parts:new Map()}}
 window.__rbGrid={detectGrid,gridBoxes};
 async function cropAll(blob,boxes,angle=0,pad=.012){
  const bmp=angle?await rotatedCanvas(blob,angle,0):await createImageBitmap(blob),W=bmp.width,H=bmp.height,out=[];
@@ -646,8 +707,8 @@ async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
   let boxes=null,angle=0,how='';
   const g=await detectGrid(p.blob);
   if(g){
-   let gb=gridBoxes(g);const cols0=g.bands[0]?.cells.length||1,nrows=rows.filter(x=>num(x.n)!=null||num(x.km)!=null||num(x.partial)!=null).length;
-   if(nrows>gb.cells.length&&nrows-gb.cells.length<=cols0){const ge=gridBoxes(g,true);if(ge.cells.length>gb.cells.length)gb=ge}
+   let gb=resolveGrid(gridBoxes(g));const cols0=g.bands[0]?.cells.length||1,nrows=rows.filter(x=>num(x.n)!=null||num(x.km)!=null||num(x.partial)!=null).length;
+   if(nrows>gb.cells.length&&nrows-gb.cells.length<=cols0){const ge=resolveGrid(gridBoxes(g,true));if(ge.cells.length>gb.cells.length)gb=ge}
    const {cells,rows:rb}=gb,junk=x=>num(x.n)==null&&num(x.km)==null&&num(x.partial)==null;
    const fit=cnt=>{const r=rows.slice();for(let i=r.length-1;i>=0&&r.length>cnt;i--)if(junk(r[i]))r.splice(i,1);return r};
    const rc=fit(cells.length),rr=fit(rb.length),useCells=Math.abs(cells.length-rc.length)<=Math.abs(rb.length-rr.length);
@@ -710,6 +771,7 @@ function cellFromLines(ls){
  }
  nums.sort((a,b)=>a-b);
  return{n,partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,300),danger}}
+function ocrWords(r,W,H){const words=[];(r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H;words.push({text:String(w.text||''),x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)})})});return words}
 async function extractByOcr(p,tulips){
  const g=await detectGrid(p.blob);if(!g)throw new Error('griglia non trovata: usa "Dividi" o un altro motore');
  let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
@@ -718,8 +780,9 @@ async function extractByOcr(p,tulips){
  const c=await rotatedCanvas(p.blob,g.angle,2400),r=await Ocr.recognize({image:c.toDataURL('image/jpeg',.92)});
  const W=r.width||c.width,H=r.height||c.height;
  // parole singole (se il plugin le fornisce): una riga OCR può unire testi di vignette vicine
- const words=[];(r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H;words.push({text:String(w.text||''),x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)})})});
+ const words=ocrWords(r,W,H);
  p.raw=(r.lines||[]).map(l=>(((l.x0+l.x1)/2/W).toFixed(3)+','+((l.y0+l.y1)/2/H).toFixed(3)+' '+l.text)).join('\n').slice(0,20000);
+ gb=resolveGrid(gb,words);
  const cellOf=new Map(),allCells=gb.cells;
  // vignetta di ogni parola: dentro la casella, con tolleranza in alto per i riquadri del numero che sporgono
  for(const w of words){let best=-1,bd=1;allCells.forEach((b,i)=>{if(w.cx<b[0]-.005||w.cx>b[2]+.005||w.cy<b[1]-.02||w.cy>b[3]+.003)return;const d=w.cy<b[1]?b[1]-w.cy:w.cy>b[3]?w.cy-b[3]:0;if(d<bd){bd=d;best=i}});if(best>=0)cellOf.set(w,best)}
@@ -733,7 +796,7 @@ async function extractByOcr(p,tulips){
  const pick=b=>{const ids=allCells.map((c,i)=>i).filter(i=>{const c=allCells[i];return c[1]>=b[1]-1e-6&&c[3]<=b[3]+1e-6&&c[0]>=b[0]-1e-6&&c[2]<=b[2]+1e-6});
   return regroup(words.filter(w=>ids.includes(cellOf.get(w)))).map(l=>rel(l,b)).sort((a,b2)=>a.cy-b2.cy||a.cx-b2.cx)};
  // formato rally (righe divise in colonne distanza|tulipano|note): una sola distanza per riga
- const rowsB=gb.rows,cellsPerRow=Math.round(gb.cells.length/rowsB.length);
+ const rowsB=gb.rows,cellsPerRow=Math.max(...g.bands.map(b=>b.cells.length));
  let units=gb.cells;
  if(cellsPerRow>1){const oneDist=rowsB.filter(rb=>gb.cells.filter(cb=>cb[1]===rb[1]&&pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length===1).length;
   if(oneDist>=rowsB.length*.6&&gb.cells.filter(cb=>pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length<=rowsB.length)units=rowsB}
@@ -755,6 +818,8 @@ async function extractByCells(p,gen){
  const g=await detectGrid(p.blob);if(!g)return false;
  let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
  if(1-last.y1>h*.9)gb=gridBoxes(g,true); // ultima riga senza linea inferiore (bordo del foglio)
+ // caselle fuse: con l'OCR si controlla se ogni parte ha il suo numero di vignetta
+ {let words=null;if(Ocr&&(gb.parts.size||gb.wide.size)){try{p.status='OCR…';renderEd();const c=await rotatedCanvas(p.blob,g.angle,2400),r=await Ocr.recognize({image:c.toDataURL('image/jpeg',.92)});words=ocrWords(r,r.width||c.width,r.height||c.height)}catch(e){}}gb=resolveGrid(gb,words)}
  const cells=gb.cells;if(cells.length<2)return false;
  const imgs=await cropAll(p.blob,cells,g.angle,-.004),list=[],raw=[];
  for(let i=0;i<imgs.length;i++){
