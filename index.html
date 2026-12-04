@@ -165,6 +165,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
  <header class="bar"><button id="edBack">◀</button><div class="t">Modifica roadbook</div><button class="pri" id="edUse">Usa</button></header>
  <div class="scrollv">
   <label>Nome<input id="edName"></label>
+  <label>Stile dei disegni<select id="edStyle"><option value="auto">Rilevamento automatico</option><option value="linee">Linee singole (tulipano classico)</option><option value="bordi">Bordi delle strade</option></select></label><p class="hint" id="edStyleH"></p>
   <h2>Pagine</h2>
   <div class="row">
    <div style="flex:1"><input id="edCam" type="file" accept="image/*" capture="environment" hidden><button class="pri" type="button" style="width:100%" id="bCam">Scatta foto</button></div>
@@ -520,7 +521,7 @@ let ed=null,edT=null;
 const saveEd=()=>{clearTimeout(edT);edT=setTimeout(async()=>{await DB.put('books',ed);if(book&&book.id===ed.id){book=ed}},400)};
 async function openEditor(id){ed=id?await DB.get('books',id):{id:uid(),name:'Roadbook '+new Date().toLocaleDateString('it-IT'),created:Date.now(),pages:[],notes:[]};if(!id)await DB.put('books',ed);renderEd();show('edit')}
 function renderEd(){
- $('#edName').value=ed.name;
+ $('#edName').value=ed.name;$('#edStyle').value=ed.style||'auto';$('#edStyleH').textContent=(ed.style||'auto')==='auto'?(ed.styleDetected?'Rilevato: '+(ed.styleDetected==='bordi'?'bordi delle strade':'linee singole')+'. Se è sbagliato, sceglilo qui.':'Verrà rilevato alla prima richiesta al modello.'):'Scelto a mano: usato in tutte le richieste al modello.';
  $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>🧭 Tulipani</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
  renderEdNotes();
 }
@@ -530,6 +531,7 @@ function renderEdNotes(){
   '<div class="ng"><label>N°<input data-f="n" value="'+esc(x.n??'')+'" placeholder="'+esc(x.n==null?labs[i]||'':'')+'" inputmode="numeric"></label><label>Km<input data-f="km" value="'+esc(x.km??'')+'" inputmode="decimal"></label><label>Parz.<input data-f="partial" value="'+esc(x.partial??'')+'" inputmode="decimal"></label><label>CAP<input data-f="cap" value="'+esc(x.cap??'')+'" inputmode="numeric"></label><label>Peric.<select data-f="danger">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+((x.danger||0)===v?' selected':'')+'>'+(v?'!'.repeat(v):'—')+'</option>').join('')+'</select></label></div>'+
   '<label>Indicazioni<textarea data-f="text" rows="2">'+esc(x.text||'')+'</textarea></label><div class="na"><button data-a="nu">↑</button><button data-a="nd">↓</button><button data-a="nx" class="bad">Elimina</button></div></div>').join('');
 }
+$('#edStyle').onchange=e=>{ed.style=e.target.value;if(ed.style==='auto')delete ed.styleDetected;renderEd();saveEd()};
 $('#edName').onchange=e=>{ed.name=e.target.value.trim()||'Roadbook';saveEd()};
 $('#edBack').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);if(book&&book.id===ed.id)book=ed;openBooks()};
 $('#edUse').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);await useBook(ed.id)};
@@ -724,20 +726,33 @@ const TULIP_RULES=`Come leggere il tulipano (il disegno della manovra):
 - descrivi la manovra rispetto alla direzione di arrivo: dritto (scostamento entro ~20°), tenere DX/SX (biforcazione), DX/SX (circa 90°), tornante (oltre 135°);
 - se ci sono rami da ignorare, aggiungi "ignorare la strada a DX/SX";
 - se il disegno non è chiaro scrivi "vedi disegno" invece di indovinare.`;
-const TULIP_PROMPT=`Sei un lettore di roadbook per fuoristrada. Nella foto c'è una pagina di roadbook divisa in vignette numerate; ogni vignetta ha un disegno della manovra (tulipano).
+const BORDI_RULES=`Come leggere il disegno: in questo roadbook ogni strada è disegnata con i suoi DUE BORDI (due linee), non con una linea singola.
+- linee continue = asfalto; linee tratteggiate = sterrato o pista;
+- si arriva dalla carreggiata in basso nella vignetta;
+- la FRECCIA GRANDE in mezzo a una carreggiata indica la strada da prendere: descrivi la manovra rispetto alla strada di arrivo: dritto (scostamento entro ~20°), tenere DX/SX (biforcazione), DX/SX (circa 90°), tornante (oltre 135°);
+- ogni altra carreggiata che si apre è una strada da ignorare, anche se se ne vede solo un breve tratto di bordo che piega: aggiungi "ignorare la strada a DX/SX";
+- se la strada scelta passa da linee continue a tratteggiate scrivi "sullo sterrato";
+- simboli: triangolo con la punta in basso = dare precedenza; cerchio su un palo = cartello di divieto; case e chiese sono solo punti di riferimento;
+- una freccia isolata fuori dalle carreggiate (in un angolo) significa "proseguire", non è la manovra;
+- se il disegno non è chiaro scrivi "vedi disegno" invece di indovinare.`;
+const rulesFor=st=>st==='bordi'?BORDI_RULES:TULIP_RULES;
+const tulipPrompt=st=>`Sei un lettore di roadbook per fuoristrada. Nella foto c'è una pagina di roadbook divisa in vignette numerate; ogni vignetta ha un disegno della manovra (tulipano).
 Ti chiedo SOLO la manovra delle vignette indicate dall'utente, identificate dal loro numero (il numero nel riquadro piccolo della vignetta). Ignora distanze e scritte: le ho già lette.
-${TULIP_RULES}
+${rulesFor(st)}
 Per ogni vignetta richiesta scrivi una frase breve in italiano (es. "dritto all'incrocio, ignorare la strada a DX", "tenere SX al bivio", "DX a 90°", "tornante a SX").
 Le vignette senza numero sono indicate come "066.a" (subito dopo la 066) o "066.z" (subito prima della 067).
 Rispondi SOLO con JSON valido, senza testo prima o dopo, con n come stringa uguale all'etichetta richiesta: {"manovre":[{"n":"066","text":"..."}]}`;
-const PROMPT=`Sei un lettore di roadbook per fuoristrada/rally. La pagina contiene caselle ("vignette"). Due formati comuni:
+const STYLE_PROMPT=`Guarda i disegni delle manovre (tulipani) in questa pagina di roadbook. Rispondi con UNA sola parola:
+"bordi" se le strade sono disegnate con i loro due bordi (coppie di linee, con una freccia grande in mezzo alla carreggiata);
+"linee" se ogni strada è una linea singola (di solito con un punto di partenza e una freccia sulla linea).`;
+const promptFor=st=>`Sei un lettore di roadbook per fuoristrada/rally. La pagina contiene caselle ("vignette"). Due formati comuni:
 A) stile rally: righe a tutta larghezza con colonne distanza | tulipano | note, spesso con km progressivi e parziali;
 B) semplice: griglia di vignette (es. 3 per riga), ognuna con un piccolo riquadro col numero (un numero a tre cifre), una distanza preceduta da "km.", il disegno della manovra e a volte testo o cartelli con nomi di località.
 Nel formato B la distanza nella vignetta è quasi sempre il PARZIALE dalla vignetta precedente: mettila in "partial" e lascia "km" a null. Usa "km" solo per distanze progressive che crescono da una casella all'altra.
 I riquadri con nomi di località o di strade (cartelli) fanno parte della casella in cui si trovano: non creare caselle separate per loro. Scrivi n senza zeri iniziali (061 -> 61).
 Alcune vignette non hanno numero (n = null) e alcune contengono solo testo senza distanza (partial = null): includile comunque, al loro posto.
 Per ogni casella: n, km, partial, cap (gradi, se indicato), text = breve descrizione in italiano della manovra disegnata (freccia: dritto, destra, sinistra, tornante, al bivio, precedenza, stop) più testo e nomi dei cartelli presenti (es. 'DX al bivio, dare precedenza', 'Dritto, cartello IERONIZA'), danger 0-3 (simboli ! !! !!!, scritte ADAGIO/PERICOLO = almeno 1), box.
-${TULIP_RULES}
+${st==='both'?TULIP_RULES+'\nSe invece le strade sono disegnate con i loro due bordi:\n'+BORDI_RULES:rulesFor(st)}
 Se a piè di pagina (in basso, di solito a sinistra) c'è un numero isolato con la somma delle distanze della pagina, trascrivi esattamente quel numero in "page_total"; se non c'è o non riesci a leggerlo, metti null. Non calcolarlo tu e non ricopiare numeri da queste istruzioni.
 Rispondi SOLO con JSON valido, senza testo prima o dopo:
 {"layout":"righe" o "griglia","page_total":numero o null,"rows":[{"n":numero o null,"km":numero o null,"partial":numero o null,"cap":intero o null,"text":"...","danger":0-3,"box":{"top":0-1000,"left":0-1000,"bottom":0-1000,"right":0-1000}}]}
@@ -804,7 +819,7 @@ async function applyRows(p,rows,total,iw,ih,yx,preferGrid){
 }
 async function importJson(p){
  const d=$('#jdlg'),t=$('#jTxt');t.value='';$('#jErr').textContent='';d.showModal();
- $('#jCopy').onclick=async()=>{try{await navigator.clipboard.writeText(PROMPT);toast('Prompt copiato: incollalo in Gemini insieme alla foto')}catch(e){t.value=PROMPT;t.select();toast('Copia il prompt dal riquadro')}};
+ $('#jCopy').onclick=async()=>{try{await navigator.clipboard.writeText(promptFor(bookStyle()||'both'));toast('Prompt copiato: incollalo in Gemini insieme alla foto')}catch(e){t.value=promptFor(bookStyle()||'both');t.select();toast('Copia il prompt dal riquadro')}};
  $('#jNo').onclick=()=>d.close();
  $('#jOk').onclick=async()=>{try{const {rows,total}=parseJSON(t.value);const bmp=await createImageBitmap(p.blob);const w=bmp.width,h=bmp.height;bmp.close?.();const k=await applyRows(p,rows,total,w,h,$('#jYx').checked);d.close();renderEd();saveEd();toast('Importate '+k+' caselle')}catch(e){$('#jErr').textContent='Errore: '+e.message}};
 }
@@ -940,6 +955,14 @@ async function apiChat(sys,userText,dataUrl,maxTok){
  const j=await r.json();return{text:j.choices?.[0]?.message?.content,finish:j.choices?.[0]?.finish_reason||''}}
 // OCR + LLM: il modello descrive solo i tulipani delle vignette senza scritte
 const noLlm=t=>String(t||'').replace(/\n?↳[^\n]*\(LLM\)/g,'').trim();
+// stile dei disegni del roadbook: scelto a mano oppure rilevato una volta dal modello
+const bookStyle=()=>ed?.style==='bordi'||ed?.style==='linee'?ed.style:(ed?.styleDetected||null);
+async function ensureStyle(p){const st=bookStyle();if(st)return st;if(!S.api||!S.model)return'linee';
+ try{const bmp=await createImageBitmap(p.blob),k=Math.min(1,1200/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  p.status='stile dei disegni…';renderEd();
+  const {text}=await apiChat(STYLE_PROMPT,'Che stile hanno i disegni?',c.toDataURL('image/jpeg',.8),300);
+  const t=String(text||'').replace(/<think>[\s\S]*?<\/think>/gi,'').toLowerCase();const hb=/bordi/.test(t),hl=/linee/.test(t),v=hb&&!hl?'bordi':hl&&!hb?'linee':hb&&hl?(t.indexOf('bordi')<t.indexOf('linee')?'bordi':'linee'):null;
+  if(v&&ed){ed.styleDetected=v;saveEd()}return v||'linee'}catch(e){return'linee'}}
 // mode 'empty': solo vignette senza testo (le righe "(LLM)" precedenti non contano); 'all': tutte, la manovra va sotto il testo
 async function tulipsByApi(p,list,canvas,mode='empty'){
  const all=p.allNotes||list,labs=noteLabels(all),labOf=x=>labs[all.indexOf(x)];
@@ -950,7 +973,8 @@ async function tulipsByApi(p,list,canvas,mode='empty'){
  const s=Math.min(1,1600/Math.max(canvas.width,canvas.height)),c=document.createElement('canvas');c.width=Math.round(canvas.width*s);c.height=Math.round(canvas.height*s);c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
  const ls=ask.map(x=>pad3(labOf(x))),lab=ls.join(', ');
  const extra=ls.filter(l=>l.includes('.')).map(l=>{const [a,b]=l.split('.');return l+' = vignetta senza numero '+(b>='n'?'subito prima della '+String(+a+1).padStart(3,'0'):'subito dopo la '+a)});
- const {text,finish}=await apiChat(TULIP_PROMPT,'Descrivi la manovra delle vignette '+lab+'.'+(extra.length?' ('+extra.join('; ')+'.)':''),c.toDataURL('image/jpeg',.85),Math.min(6000,1200+ask.length*120));
+ const st=await ensureStyle(p);p.status='tulipani ('+ask.length+')…';renderEd();
+ const {text,finish}=await apiChat(tulipPrompt(st),'Descrivi la manovra delle vignette '+lab+'.'+(extra.length?' ('+extra.join('; ')+'.)':''),c.toDataURL('image/jpeg',.85),Math.min(6000,1200+ask.length*120));
  p.raw=(p.raw||'')+'\n\n--- LLM tulipani ('+lab+')'+(finish?' fine: '+finish:'')+' ---\n'+String(text||'').slice(0,8000);
  let rows=[];try{rows=parseJSON(text).rows}catch(e){return' · tulipani: risposta non in JSON'}
  let k=0;const seen=new Set();for(const r of rows){const key=labKey(r?.n),t=String(r?.text??'').trim();if(key==null||!t||seen.has(key))continue;const x=ask.find(q=>labOf(q)===key);if(!x)continue;seen.add(key);
@@ -991,10 +1015,10 @@ async function extractPage(p){
    p.status='Gemini Nano…';renderEd();await nanoReady();
    const gen=async(img,sys,pr)=>{const r=await Nano.generate({system:sys,prompt:pr,image:img,maxOutputTokens:256});return r.text||''};
    if(await extractByCells(p,gen)){renderEd();saveEd();return}
-   const g=await Nano.generate({system:PROMPT,prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
+   const g=await Nano.generate({system:promptFor(bookStyle()||'linee'),prompt:'Estrai tutte le caselle di questa pagina di roadbook. Rispondi solo con il JSON.',image:dataUrl,maxOutputTokens:3000});
    text=g.text;p.raw=String(text||'').slice(0,20000);p.finish=g.finishReason||'';if(!text)throw new Error('risposta vuota da Gemini Nano');
   }else{
-  const a=await apiChat(PROMPT,'Estrai tutte le caselle di questa pagina di roadbook.',dataUrl,6000);
+  const a=await apiChat(promptFor(await ensureStyle(p)),'Estrai tutte le caselle di questa pagina di roadbook.',dataUrl,6000);
   text=a.text;p.raw=String(text||'').slice(0,20000);p.finish=a.finish;
   }
   const {rows,total,partial}=parseJSON(text);
