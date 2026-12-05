@@ -729,9 +729,10 @@ const TULIP_RULES=`Come leggere il tulipano (il disegno della manovra):
 const BORDI_RULES=`Come leggere il disegno: in questo roadbook ogni strada è disegnata con i suoi DUE BORDI (due linee), non con una linea singola.
 - linee continue = asfalto; linee tratteggiate = sterrato o pista;
 - si arriva dalla carreggiata in basso nella vignetta;
+- se nella vignetta ci sono DUE frecce, quella più in basso indica la strada da cui si arriva e quella più in alto la direzione da prendere: la manovra è data dalla freccia più in alto;
 - la FRECCIA GRANDE in mezzo a una carreggiata indica la strada da prendere: descrivi la manovra rispetto alla strada di arrivo: dritto (scostamento entro ~20°), tenere DX/SX (biforcazione), DX/SX (circa 90°), tornante (oltre 135°);
 - ogni altra carreggiata che si apre è una strada da ignorare, anche se se ne vede solo un breve tratto di bordo che piega: aggiungi "ignorare la strada a DX/SX";
-- se la strada scelta passa da linee continue a tratteggiate scrivi "sullo sterrato";
+- guarda il fondo prima e dopo l'incrocio: la strada di arrivo (in basso) e quella di uscita (oltre l'incrocio, dove porta la freccia) possono essere diverse; se si passa da continue a tratteggiate scrivi "inizio sterrato", da tratteggiate a continue "fine sterrato";
 - simboli: triangolo con la punta in basso = dare precedenza; cerchio su un palo = cartello di divieto; case e chiese sono solo punti di riferimento;
 - una freccia isolata fuori dalle carreggiate (in un angolo) significa "proseguire", non è la manovra;
 - se il disegno non è chiaro scrivi "vedi disegno" invece di indovinare.`;
@@ -746,10 +747,12 @@ const cellTulipPrompt=st=>`Nell'immagine c'è UNA sola vignetta di un roadbook p
 ${rulesFor(st)}
 Ignora numeri e scritte. Guarda la FRECCIA e le strade, poi compila i campi:
 - "freccia": dove porta la freccia rispetto alla strada da cui si arriva (in basso). Uno tra: "dritto", "tenere destra", "tenere sinistra", "destra", "sinistra", "tornante destra", "tornante sinistra", "inversione", "non chiaro";
-- "sterrato": true se la strada che si prende è disegnata con linee tratteggiate (puntini), altrimenti false;
+- "punta": verso dove è rivolta la punta della freccia da seguire, guardando il foglio: "alto", "alto-sinistra", "alto-destra", "sinistra", "destra", "basso-sinistra", "basso-destra" o "basso";
+- "arrivo": fondo della strada da cui si arriva, in basso PRIMA dell'incrocio: "asfalto" (linee continue) o "sterrato" (linee tratteggiate, a puntini);
+- "uscita": fondo della strada che si prende, OLTRE l'incrocio dove porta la freccia: "asfalto" o "sterrato";
 - "ignorare": i lati delle altre strade che si aprono e non si prendono: lista con "destra" e/o "sinistra" (vuota se nessuna);
 - "simboli": lista tra "precedenza" (triangolo con la punta in basso), "stop", "divieto" (cerchio su un palo); vuota se nessuno.
-Rispondi SOLO con JSON valido, senza testo prima o dopo: {"freccia":"...","sterrato":false,"ignorare":[],"simboli":[]}`;
+Rispondi SOLO con JSON valido, senza testo prima o dopo: {"freccia":"...","punta":"...","arrivo":"asfalto","uscita":"asfalto","ignorare":[],"simboli":[]}`;
 const STYLE_PROMPT=`Guarda i disegni delle manovre (tulipani) in questa pagina di roadbook. Rispondi con UNA sola parola:
 "bordi" se le strade sono disegnate con i loro due bordi (coppie di linee, con una freccia grande in mezzo alla carreggiata);
 "linee" se ogni strada è una linea singola (di solito con un punto di partenza e una freccia sulla linea).`;
@@ -973,15 +976,23 @@ async function ensureStyle(p){const st=bookStyle();if(st)return st;if(!S.api||!S
   if(v&&ed){ed.styleDetected=v;saveEd()}return v||'linee'}catch(e){return'linee'}}
 // mode 'empty': solo vignette senza testo (le righe "(LLM)" precedenti non contano); 'all': tutte, la manovra va sotto il testo
 // frase dalla risposta a campi del modello
-function tulipText(o){const f=String(o?.freccia||'').toLowerCase().trim();
+function tulipText(o){const f=String(o?.freccia||'').toLowerCase().trim(),pt=String(o?.punta||'').toLowerCase().replace(/\s+/g,'-').trim();
  const M={'dritto':'Dritto','tenere destra':'Tenere DX','tenere sinistra':'Tenere SX','destra':'DX','sinistra':'SX','tornante destra':'Tornante a DX','tornante sinistra':'Tornante a SX','inversione':'Inversione di marcia'};
- let t=M[f];if(!t)return f?'vedi disegno':null;
+ const P={'alto':'Dritto','alto-sinistra':'Tenere SX','alto-destra':'Tenere DX','sinistra':'SX','destra':'DX','basso-sinistra':'Tornante a SX','basso-destra':'Tornante a DX','basso':'Inversione di marcia'};
+ // punte compatibili con ciascuna manovra
+ const OK={'dritto':['alto','alto-sinistra','alto-destra'],'tenere destra':['alto','alto-destra','destra'],'tenere sinistra':['alto','alto-sinistra','sinistra'],'destra':['destra','alto-destra','basso-destra'],'sinistra':['sinistra','alto-sinistra','basso-sinistra'],'tornante destra':['basso-destra','destra','basso'],'tornante sinistra':['basso-sinistra','sinistra','basso'],'inversione':['basso','basso-sinistra','basso-destra']};
+ let t=M[f],check=false;
+ const side=v=>/destr/.test(v)?'d':/sinis/.test(v)?'s':null;let swap=false;
+ if(P[pt]&&(!t||!OK[f]?.includes(pt))){t=P[pt];check=!!f;swap=!!side(f)&&!!side(pt)&&side(f)!==side(pt)} // manovra e punta in contrasto: si segue la punta (e il lato delle strade da ignorare si inverte)
+ if(!t)return f||pt?'vedi disegno':null;
  const as=v=>(Array.isArray(v)?v:v?[v]:[]).map(z=>String(z).toLowerCase());
- if(o.sterrato===true||o.sterrato==='true')t+=' sullo sterrato';
+ const fondo=v=>/sterr|tratt|punt/.test(String(v||'').toLowerCase())?'s':v?'a':null;
+ let fa=fondo(o.arrivo),fu=fondo(o.uscita);if(fu==null&&(o.sterrato===true||o.sterrato==='true'))fu='s';
+ if(fa==='s'&&fu==='s')t+=' sullo sterrato';else if(fa==='s'&&fu==='a')t+=', fine sterrato';else if(fu==='s')t+=fa==='a'?', inizio sterrato':' sullo sterrato';
  const sim=as(o.simboli);if(sim.some(z=>/preced/.test(z)))t+=', dare precedenza';if(sim.some(z=>/stop/.test(z)))t+=', stop';
- const ig=as(o.ignorare),d=ig.some(z=>/destr|dx/.test(z)),sx=ig.some(z=>/sinis|sx/.test(z));
+ const ig=as(o.ignorare);let d=ig.some(z=>/destr|dx/.test(z)),sx=ig.some(z=>/sinis|sx/.test(z));if(swap)[d,sx]=[sx,d];
  if(d&&sx)t+=', ignorare le strade a DX e SX';else if(d)t+=', ignorare la strada a DX';else if(sx)t+=', ignorare la strada a SX';
- return t}
+ return t+(check?' (verificare)':'')}
 function parseObj(t){t=String(t||'').replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<=a)return null;try{return JSON.parse(t.slice(a,b+1).replace(/,\s*([}\]])/g,'$1'))}catch(e){return null}}
 async function cellDataUrl(blob){const bmp=await createImageBitmap(blob),L=Math.max(bmp.width,bmp.height),k=L<768?768/L:L>1024?1024/L:1,c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(bmp,0,0,c.width,c.height);bmp.close?.();return c.toDataURL('image/jpeg',.9)}
 // mode 'empty': solo vignette senza testo utile; 'all': tutte (la manovra va sotto il testo)
