@@ -30,6 +30,9 @@ jobs:
       - name: SDK Android
         run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
 
+      - name: Prompt dello script allineati all'app
+        run: node tools/gen-prompts.mjs --check
+
       - name: Dipendenze e sincronizzazione Capacitor
         env:
           RB_VERSION_CODE: ${{ github.run_number }}

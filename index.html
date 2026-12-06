@@ -156,7 +156,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
 
 <!-- ELENCO ROADBOOK -->
 <section id="v-books" class="view">
- <header class="bar"><button data-go="nav">◀</button><div class="t">Roadbook</div><button class="pri" id="bNewBook">+ Nuovo</button></header>
+ <header class="bar"><button data-go="nav">◀</button><div class="t">Roadbook</div><button id="bImpBook">Importa</button><button class="pri" id="bNewBook">+ Nuovo</button></header><input id="impFile" type="file" accept=".roadbook,application/json,.json" hidden>
  <div class="scrollv" id="books"></div>
 </section>
 
@@ -165,6 +165,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
  <header class="bar"><button id="edBack">◀</button><div class="t">Modifica roadbook</div><button class="pri" id="edUse">Usa</button></header>
  <div class="scrollv">
   <label>Nome<input id="edName"></label>
+  <button id="edShare" type="button" style="width:100%;margin-top:6px">📤 Condividi roadbook</button>
   <label>Stile dei disegni<select id="edStyle"><option value="auto">Rilevamento automatico</option><option value="linee">Linee singole (tulipano classico)</option><option value="bordi">Bordi delle strade</option></select></label><p class="hint" id="edStyleH"></p>
   <h2>Pagine</h2>
   <div class="row">
@@ -428,7 +429,46 @@ const pad3=l=>{const [a,b]=String(l).split('.');return a.padStart(3,'0')+(b?'.'+
 const LOOK='GUARDA LA VIGNETTA';
 // testo utile: almeno una parola di 4 lettere o DX/SX, dopo aver tolto telefoni e numeri
 function meaningful(t){const c=String(t||'').replace(/\+?\d[\d\s\-\/.]{6,}\w*/g,' ').replace(/\d+[.,]?\d*/g,' ');return /[A-Za-zÀ-ÿ]{4,}/.test(c)||/\b(dx|sx|DX|SX)\b/.test(c)}
+// OCR: 0 e 1 dentro parole di lettere sono O e I (ADAGI0 → ADAGIO); sigle come SP10 restano
+function fixOcrText(t){return String(t??'').replace(/[A-Za-zÀ-ÿ01]+/g,w=>{if(!/[01]/.test(w)||!/[A-Za-zÀ-ÿ]/.test(w)||/^[A-Za-zÀ-ÿ]{1,3}[01]+$/.test(w))return w;
+ const up=(w.match(/[A-ZÀ-Þ]/g)||[]).length>=(w.match(/[a-zß-ÿ]/g)||[]).length;return w.replace(/0/g,up?'O':'o').replace(/1/g,up?'I':'i')})}
 function fillLook(list){for(const x of list)if(!meaningful(x.text))x.text=LOOK}
+// ---------- file .roadbook (condivisione e importazione) ----------
+// Formato: {format:"roadbook4x4",version:1,name,style,notes:[{n,km,partial,cap,text,danger,page,image?,box?}],pages?:[{image,status,total}]}
+// Una nota senza "image" ma con "page" e "box" (0-1000, come le risposte dei modelli) viene ritagliata all'importazione.
+const dataUrlToBlob=async u=>(await fetch(u)).blob();
+async function bookFile(b,full){
+ const pages=full?await Promise.all(b.pages.map(async p=>({image:await blobToDataUrl(p.blob),status:p.status==='estratta'?'estratta':'',info:p.err||''}))):undefined;
+ const notes=await Promise.all(b.notes.map(async x=>({n:x.n??null,km:x.km??null,partial:x.partial??null,cap:x.cap??null,text:x.text||'',danger:x.danger||0,page:b.pages.findIndex(p=>p.id===x.page),image:x.img?await blobToDataUrl(x.img):null})));
+ notes.forEach(x=>{if(x.page<0)x.page=null});
+ return JSON.stringify({format:'roadbook4x4',version:1,app:APPVER,name:b.name,created:b.created,style:b.style||'auto',styleDetected:b.styleDetected||null,notes,...(full?{pages}:{})})}
+const bookFileName=b=>(String(b.name||'roadbook').replace(/[^\w\-À-ÿ ]+/g,'').trim().replace(/\s+/g,'-')||'roadbook')+'.roadbook';
+$('#edShare').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);
+ const m=await ask('Condividere "'+ed.name+'". Normale: note e immagini delle vignette. Completa: anche le pagine originali (file più grande, si può ri-estrarre).',null,{input:false,ok:'Normale',alt:'Completa',no:'Annulla'});
+ if(!m)return;toast('Preparo il file…');const txt=await bookFile(ed,m==='alt'),name=bookFileName(ed);
+ if(FS&&SH){try{const r=await FS.writeFile({path:name,data:txt,directory:'CACHE',encoding:'utf8'});await SH.share({title:ed.name,dialogTitle:'Condividi roadbook',files:[r.uri]})}catch(e){if(!/cancel/i.test(e.message||''))toast('Condivisione non riuscita: '+(e.message||e))}return}
+ const f=new File([txt],name,{type:'application/json'});try{if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f],title:ed.name});return}}catch(e){if(e.name==='AbortError')return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)};
+async function importBookText(txt){
+ const d=JSON.parse(txt);if(!d||d.format!=='roadbook4x4'||!Array.isArray(d.notes))throw new Error('non è un file roadbook');
+ const nb={id:uid(),name:String(d.name||'Roadbook importato'),created:Date.now(),pages:[],notes:[],style:['linee','bordi'].includes(d.style)?d.style:'auto',...(['linee','bordi'].includes(d.styleDetected)?{styleDetected:d.styleDetected}:{})};
+ for(const pg of d.pages||[]){if(!pg?.image)continue;nb.pages.push({id:uid(),blob:await dataUrlToBlob(pg.image),status:pg.status==='estratta'?'estratta':'',err:String(pg.info||'')})}
+ const prev=ed;ed=nb;let cropped=0;
+ try{
+  // note già pronte (con immagine) oppure solo testo
+  for(const x of d.notes){if(!x||(x.page!=null&&x.box&&!x.image&&nb.pages[x.page]))continue;
+   nb.notes.push({id:uid(),page:x.page!=null&&nb.pages[x.page]?nb.pages[x.page].id:null,n:num(x.n),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text||''),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),...(x.image?{img:await dataUrlToBlob(x.image)}:{})})}
+  // note preparate fuori dall'app (riquadro sulla pagina): ritaglio con il rilevamento della griglia
+  for(let i=0;i<nb.pages.length;i++){const rows=d.notes.filter(x=>x&&x.page===i&&x.box&&!x.image);if(!rows.length)continue;const p=nb.pages[i];
+   const tot=num((d.pages[i]||{}).total);const {rows:rr,total}=parseJSON(JSON.stringify({page_total:tot,rows:rows.map(x=>({n:x.n,km:x.km,partial:x.partial,cap:x.cap,text:x.text,danger:x.danger,box:x.box}))}));
+   const bmp=await createImageBitmap(p.blob),w=bmp.width,h=bmp.height;bmp.close?.();cropped+=await applyRows(p,rr,total,w,h,false,true)}
+  fillKm(nb.notes)}
+ finally{ed=prev}
+ await DB.put('books',nb);return{book:nb,cropped}}
+$('#bImpBook').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Importo…');
+ try{const {book:nb,cropped}=await importBookText(await f.text());toast('Importato: '+nb.notes.length+' note'+(cropped?' ('+cropped+' ritagliate)':''));openBooks()}catch(err){toast('Importazione non riuscita: '+err.message)}};
+
 // ---------- guida vocale ----------
 // Frasi brevi in italiano; il preavviso cresce con la velocità perché la frase finisca prima del punto.
 const VS={idx:-1,pre:false,pre2:false,now:false,preFor:-1,busy:false,queued:null,gen:0};
@@ -913,7 +953,7 @@ async function extractByOcr(p,tulips){
   if(o.n==null&&o.partial==null&&o.km==null&&o.text.length<25)return;
   list.push({...o,cap:null,img:imgs[i]})});
  if(!list.length)throw new Error('nessuna casella letta');
- fixNumbering(list);fillLook(list);
+ fixNumbering(list);list.forEach(x=>{x.text=fixOcrText(x.text)});fillLook(list);
  let tmsg='';if(tulips){try{tmsg=await tulips(p,list,c)}catch(e){tmsg=' · tulipani: '+(e.message.includes('Failed to fetch')?'rete/CORS':e.message)}}
  list.forEach(x=>delete x.llm);
  // totale a piè di pagina: numero con decimali sotto la griglia
