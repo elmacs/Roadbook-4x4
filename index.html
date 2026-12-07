@@ -35,6 +35,7 @@ label{display:block;font-size:14px;color:var(--dim)}
 .bar{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
 .bar .t{flex:1;font-weight:700;font-size:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scrollv{flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.pbar{position:sticky;top:-12px;z-index:3;display:flex;gap:6px;overflow-x:auto;padding:8px 0;margin:0 0 6px;background:var(--bg)}.pbar:empty{display:none}.pbar button{flex:0 0 auto;min-width:52px;padding:8px 10px}
 /* NAV */
 .gps{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dim);white-space:nowrap}
 .gps i{width:12px;height:12px;border-radius:50%;background:var(--dim)}
@@ -156,7 +157,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
 
 <!-- ELENCO ROADBOOK -->
 <section id="v-books" class="view">
- <header class="bar"><button data-go="nav">◀</button><div class="t">Roadbook</div><button id="bImpBook">Importa</button><button class="pri" id="bNewBook">+ Nuovo</button></header><input id="impFile" type="file" accept=".roadbook,application/json,.json" hidden>
+ <header class="bar"><button data-go="nav">◀</button><div class="t">Roadbook</div><button id="bImpBook">Importa</button><button class="pri" id="bNewBook">+ Nuovo</button></header><input id="impFile" type="file" hidden>
  <div class="scrollv" id="books"></div>
 </section>
 
@@ -177,8 +178,9 @@ dialog h3{margin:0 0 10px;font-size:20px}
   <div class="pgs" id="edPages"></div>
   <h2>Note <span id="edCount" style="color:var(--dim);font-weight:400"></span></h2>
   <div class="row" style="margin-bottom:8px">
-   <button id="edAdd">+ Nota</button><button id="edPart">Completa km/parziali</button><button id="edSort">Ordina per km</button>
+   <button id="edAdd">+ Nota</button><button id="edPart">Completa km/parziali</button>
   </div>
+  <div id="edPbar" class="pbar"></div>
   <div id="edNotes"></div>
  </div>
 </section>
@@ -221,6 +223,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <p class="hint">Avvisa in anticipo (di più se vai veloce, così la frase finisce prima del punto) e di nuovo sul punto. Tocca la nota corrente per riascoltarla.</p>
   </div>
   <p class="hint" id="appVer"></p>
+  <button id="sUpd" type="button" style="width:100%">Controlla aggiornamenti</button>
   <p class="hint">Tasti (telecomando Bluetooth/tastiera): ▶ / ↓ / PagGiù = nota successiva · ◀ / ↑ / PagSu = precedente · Invio / Spazio = conferma · + / − = trip ±10 m.</p>
  </div>
 </section>
@@ -442,12 +445,16 @@ async function bookFile(b,full){
  const notes=await Promise.all(b.notes.map(async x=>({n:x.n??null,km:x.km??null,partial:x.partial??null,cap:x.cap??null,text:x.text||'',danger:x.danger||0,page:b.pages.findIndex(p=>p.id===x.page),image:x.img?await blobToDataUrl(x.img):null})));
  notes.forEach(x=>{if(x.page<0)x.page=null});
  return JSON.stringify({format:'roadbook4x4',version:1,app:APPVER,name:b.name,created:b.created,style:b.style||'auto',styleDetected:b.styleDetected||null,notes,...(full?{pages}:{})})}
-const bookFileName=b=>(String(b.name||'roadbook').replace(/[^\w\-À-ÿ ]+/g,'').trim().replace(/\s+/g,'-')||'roadbook')+'.roadbook';
+const bookFileName=b=>(String(b.name||'roadbook').replace(/[^\w\-À-ÿ ]+/g,'').trim().replace(/\s+/g,'-')||'roadbook')+'.rbk';
+// .rbk = JSON compresso con gzip
+const gzip=async txt=>new Blob([await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()]);
+async function readRbk(blob){const b=new Uint8Array(await blob.slice(0,2).arrayBuffer());
+ if(b[0]===0x1f&&b[1]===0x8b)return await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();return await blob.text()}
 $('#edShare').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);
  const m=await ask('Condividere "'+ed.name+'". Normale: note e immagini delle vignette. Completa: anche le pagine originali (file più grande, si può ri-estrarre).',null,{input:false,ok:'Normale',alt:'Completa',no:'Annulla'});
- if(!m)return;toast('Preparo il file…');const txt=await bookFile(ed,m==='alt'),name=bookFileName(ed);
- if(FS&&SH){try{const r=await FS.writeFile({path:name,data:txt,directory:'CACHE',encoding:'utf8'});await SH.share({title:ed.name,dialogTitle:'Condividi roadbook',files:[r.uri]})}catch(e){if(!/cancel/i.test(e.message||''))toast('Condivisione non riuscita: '+(e.message||e))}return}
- const f=new File([txt],name,{type:'application/json'});try{if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f],title:ed.name});return}}catch(e){if(e.name==='AbortError')return}
+ if(!m)return;toast('Preparo il file…');const gz=await gzip(await bookFile(ed,m==='alt')),name=bookFileName(ed);
+ if(FS&&SH){try{const r=await FS.writeFile({path:name,data:(await blobToDataUrl(gz)).split(',')[1],directory:'CACHE'});await SH.share({title:ed.name,dialogTitle:'Condividi roadbook',files:[r.uri]})}catch(e){if(!/cancel/i.test(e.message||''))toast('Condivisione non riuscita: '+(e.message||e))}return}
+ const f=new File([gz],name,{type:'application/octet-stream'});try{if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f],title:ed.name});return}}catch(e){if(e.name==='AbortError')return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)};
 async function importBookText(txt){
  const d=JSON.parse(txt);if(!d||d.format!=='roadbook4x4'||!Array.isArray(d.notes))throw new Error('non è un file roadbook');
@@ -467,7 +474,22 @@ async function importBookText(txt){
  await DB.put('books',nb);return{book:nb,cropped}}
 $('#bImpBook').onclick=()=>$('#impFile').click();
 $('#impFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;toast('Importo…');
- try{const {book:nb,cropped}=await importBookText(await f.text());toast('Importato: '+nb.notes.length+' note'+(cropped?' ('+cropped+' ritagliate)':''));openBooks()}catch(err){toast('Importazione non riuscita: '+err.message)}};
+ try{const {book:nb,cropped}=await importBookText(await readRbk(f));toast('Importato: '+nb.notes.length+' note'+(cropped?' ('+cropped+' ritagliate)':''));openBooks()}catch(err){toast('Importazione non riuscita: '+err.message)}};
+
+// ---------- aggiornamenti (APK): ultima release su GitHub ----------
+const verNum=v=>String(v||'').replace(/^v/,'').split('.').map(n=>parseInt(n)||0);
+const newer=(a,b)=>{const x=verNum(a),y=verNum(b);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
+async function checkUpdate(manual){if(!NATIVE||!/^\d/.test(APPVER)){if(manual)toast('Controllo disponibile solo nell\'app Android');return}
+ if(!manual&&running)return; // durante il trip non disturbo
+ let rel;try{const r=await fetch('https://api.github.com/repos/elmacs/Roadbook-4x4/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!r.ok)throw new Error('HTTP '+r.status);rel=await r.json()}
+ catch(e){if(manual)toast('Controllo non riuscito: '+e.message);return}
+ const tag=String(rel.tag_name||'').replace(/^v/,''),apk=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
+ if(!tag||!apk||!newer(tag,APPVER)){if(manual)toast('Hai già l\'ultima versione ('+APPVER+')');return}
+ if(!manual&&S.skipVer===tag)return;
+ const m=await ask('È disponibile la versione '+tag+' (tu hai la '+APPVER+'). Aggiorna: scarichi l\'APK e Android ti chiede di installarlo; roadbook e impostazioni restano.',null,{input:false,ok:'Aggiorna',alt:'Salta questa versione',no:'Più tardi'});
+ if(m==='alt'){S.skipVer=tag;DB.put('kv',S,'settings').catch(()=>{});return}
+ if(m===true)location.href=apk.browser_download_url}
+$('#sUpd').onclick=()=>checkUpdate(true);
 
 // ---------- guida vocale ----------
 // Frasi brevi in italiano; il preavviso cresce con la velocità perché la frase finisca prima del punto.
@@ -517,10 +539,17 @@ $('#bVoice').onclick=()=>{S.voice=!S.voice;DB.put('kv',S,'settings').catch(()=>{
 
 // ---------- tasto Indietro (APK) ----------
 // dalle schermate figlie torna alla navigazione; dalla navigazione chiede prima di uscire
+// editor: se si stanno guardando le vignette, Indietro torna alla scheda della loro pagina (o all'inizio)
+function editBack(){const sc=$('#v-edit .scrollv'),nl=$('#edNotes');if(!sc||!nl)return false;
+ const top=sc.scrollTop+($('#edPbar').offsetHeight||0)+10;if(top<relTop(sc,nl))return false;
+ const el=[...nl.querySelectorAll('.ne')].find(e=>relTop(sc,e)+e.offsetHeight>top);const x=el&&ed.notes[+el.dataset.i];
+ const pi=x?ed.pages.findIndex(p=>p.id===x.page):-1,pc=pi>=0&&$('#edPages .pg[data-i="'+pi+'"]');
+ scrollEdTo(pc||null,8);return true}
 async function onBack(){
  if($('#viewer').classList.contains('on')){closeViewer();return}
  const d=document.querySelector('dialog[open]');if(d){d.close();return}
  const v=document.querySelector('.view.on');
+ if(v&&v.id==='v-edit'&&editBack())return;
  if(v&&v.id!=='v-nav'){const b=v.querySelector('header.bar button');if(b)b.click();else show('nav');return}
  if(await ask(running?'Uscire? Il trip resta attivo in background e continua a registrare la traccia.':'Uscire dall\'app?',null,{input:false,ok:'Esci'})){
   saveState();await flushTrack();try{running?await AppP.minimizeApp():await AppP.exitApp()}catch(e){}}}
@@ -562,15 +591,22 @@ const saveEd=()=>{clearTimeout(edT);edT=setTimeout(async()=>{await DB.put('books
 async function openEditor(id){ed=id?await DB.get('books',id):{id:uid(),name:'Roadbook '+new Date().toLocaleDateString('it-IT'),created:Date.now(),pages:[],notes:[]};if(!id)await DB.put('books',ed);renderEd();show('edit')}
 function renderEd(){
  $('#edName').value=ed.name;$('#edStyle').value=ed.style||'auto';$('#edStyleH').textContent=(ed.style||'auto')==='auto'?(ed.styleDetected?'Rilevato: '+(ed.styleDetected==='bordi'?'bordi delle strade':'linee singole')+'. Se è sbagliato, sceglilo qui.':'Verrà rilevato alla prima richiesta al modello.'):'Scelto a mano: usato in tutte le richieste al modello.';
- $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>🧭 Tulipani</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
+ $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>🧭 Tulipani</button><button data-a="go"'+(ed.notes.some(x=>x.page===p.id)?'':' disabled')+'>Vignette ↓</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
  renderEdNotes();
 }
+function goPageNotes(pid){const i=ed.notes.findIndex(x=>(x.page||null)===pid);const el=i>=0&&$('#edNotes .ne[data-i="'+i+'"]');if(!el)return;
+ scrollEdTo(el,($('#edPbar').offsetHeight||0)+8)}
+const relTop=(sc,el)=>sc.scrollTop+el.getBoundingClientRect().top-sc.getBoundingClientRect().top;
+function scrollEdTo(el,gap){const sc=$('#v-edit .scrollv');sc.scrollTo({top:Math.max(0,el?relTop(sc,el)-gap:0),behavior:'smooth'})}
 function renderEdNotes(){
  $('#edCount').textContent='('+ed.notes.length+')';
+ {const has=ed.pages.map((p,i)=>ed.notes.some(x=>x.page===p.id)?'<button data-pg="'+esc(p.id)+'">Pag. '+(i+1)+'</button>':'').join('')+(ed.notes.some(x=>!x.page||!ed.pages.some(p=>p.id===x.page))?'<button data-pg="">Altre</button>':'');
+  $('#edPbar').innerHTML=ed.pages.length>1||ed.notes.length>12?has:''}
  const labs=noteLabels(ed.notes);$('#edNotes').innerHTML=ed.notes.map((x,i)=>'<div class="ne" data-i="'+i+'">'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+
   '<div class="ng"><label>N°<input data-f="n" value="'+esc(x.n??'')+'" placeholder="'+esc(x.n==null?labs[i]||'':'')+'" inputmode="numeric"></label><label>Km<input data-f="km" value="'+esc(x.km??'')+'" inputmode="decimal"></label><label>Parz.<input data-f="partial" value="'+esc(x.partial??'')+'" inputmode="decimal"></label><label>CAP<input data-f="cap" value="'+esc(x.cap??'')+'" inputmode="numeric"></label><label>Peric.<select data-f="danger">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+((x.danger||0)===v?' selected':'')+'>'+(v?'!'.repeat(v):'—')+'</option>').join('')+'</select></label></div>'+
   '<label>Indicazioni<textarea data-f="text" rows="2">'+esc(x.text||'')+'</textarea></label><div class="na"><button data-a="nu">↑</button><button data-a="nd">↓</button><button data-a="nx" class="bad">Elimina</button></div></div>').join('');
 }
+$('#edPbar').onclick=e=>{const b=e.target.closest('button[data-pg]');if(b)goPageNotes(b.dataset.pg||null)};
 $('#edStyle').onchange=e=>{ed.style=e.target.value;if(ed.style==='auto')delete ed.styleDetected;renderEd();saveEd()};
 $('#edName').onchange=e=>{ed.name=e.target.value.trim()||'Roadbook';saveEd()};
 $('#edBack').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);if(book&&book.id===ed.id)book=ed;openBooks()};
@@ -580,8 +616,19 @@ $('#edNotes').addEventListener('click',e=>{if(e.target.tagName==='IMG'){const x=
  if(a==='nx')n.splice(i,1);else if(a==='nu'&&i>0)[n[i-1],n[i]]=[n[i],n[i-1]];else if(a==='nd'&&i<n.length-1)[n[i+1],n[i]]=[n[i],n[i+1]];else return;renderEdNotes();saveEd()});
 $('#edAdd').onclick=()=>{const l=ed.notes[ed.notes.length-1];ed.notes.push({id:uid(),page:null,n:l&&l.n!=null?+l.n+1:ed.notes.length+1,km:null,partial:null,cap:null,text:'',danger:0,img:null});renderEdNotes();saveEd();const ne=$('#edNotes').lastElementChild;ne?.scrollIntoView({block:'center'})};
 function fillKm(ns){let prev=null;ns.forEach((x,i)=>{if(x.km==null&&x.partial==null&&prev==null&&i===0){x.km=0;x.partial=0}if(x.km==null&&x.partial!=null)x.km=+((prev??0)+x.partial).toFixed(3);else if(x.km==null&&x.partial==null&&prev!=null&&x.text)x.km=prev;if(x.km!=null&&x.partial==null&&prev!=null)x.partial=+(x.km-prev).toFixed(3);if(x.km!=null)prev=x.km})}
-$('#edPart').onclick=()=>{fillKm(ed.notes);renderEdNotes();saveEd();toast('Km e parziali completati')};
-$('#edSort').onclick=()=>{ed.notes.sort((a,b)=>(a.km??1e9)-(b.km??1e9));renderEdNotes();saveEd()};
+// i parziali comandano: km = km precedente + parziale, da ogni nota in avanti; poi controllo somma per pagina
+function recalcKm(ns){let prev=null;ns.forEach((x,i)=>{x.km=num(x.km);x.partial=num(x.partial);
+  if(x.partial!=null)x.km=+((prev??0)+x.partial).toFixed(3);
+  else if(x.km!=null){if(prev!=null)x.partial=+(x.km-prev).toFixed(3)}
+  else if(i===0&&prev==null){x.km=0}else x.km=prev;
+  if(x.km!=null)prev=x.km})}
+function pageTotal(p){if(p.total!=null)return p.total;const e=String(p.err||'');let m=e.match(/totale letto ([\d.,]+)/);if(m)return num(m[1]);m=e.match(/somma ([\d.,]+) ✓/);return m?num(m[1]):null}
+function recheckSums(){let ok=0,ko=0;for(const p of ed.pages){const t=pageTotal(p);if(t==null||p.status!=='estratta')continue;p.total=t;
+  const sum=ed.notes.filter(x=>x.page===p.id).reduce((a,x)=>a+(num(x.partial)||0),0),good=Math.abs(sum-t)<.006;good?ok++:ko++;
+  const seg=good?'somma '+fmt(sum,3)+' ✓':'⚠ somma parziali '+fmt(sum,3)+', totale letto '+fmt(t,3)+': verifica';
+  const e=String(p.err||'');p.err=/(⚠ somma parziali [^·]*verifica|somma [\d.,]+ ✓)/.test(e)?e.replace(/(⚠ somma parziali [^·]*verifica|somma [\d.,]+ ✓)/,seg):(e?e+' · ':'')+seg}
+ return{ok,ko}}
+$('#edPart').onclick=()=>{recalcKm(ed.notes);const r=recheckSums();renderEd();saveEd();toast('Km ricalcolati'+(r.ok+r.ko?' · somme: '+r.ok+' ✓'+(r.ko?', '+r.ko+' da verificare':''):''))};
 async function addFiles(files){
  for(const f of files){
   try{
@@ -606,6 +653,7 @@ $('#bCam').onclick=async()=>{
 $('#edFile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 $('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){const p=ed.pages[+e.target.closest('.pg').dataset.i];if(p)openViewer(p.blob);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
  if(a==='tul'){await runTulips([p]);return}
+ if(a==='go'){goPageNotes(p.id);return}
  if(a==='ext'){if(p.status==='estratta'&&!await ask('Pagina già estratta: una nuova estrazione sostituisce le sue note, comprese le correzioni fatte a mano. Continuare?',null,{input:false,ok:'Rifai'}))return;await runExtract([p])}
  else if(a==='json')await importJson(p);
  else if(a==='raw'){const d=$('#rdlg');$('#rInfo').textContent=(p.finish?'Motivo di fine: '+p.finish+' · ':'')+(p.raw||'').length+' caratteri';$('#rTxt').value=p.raw||'';d.showModal()}
@@ -838,7 +886,7 @@ function normBox(b,iw,ih,yx){
  let[x0,y0,x1,y1]=[a[0]/sx,a[1]/sy,a[2]/sx,a[3]/sy];if(x1<x0)[x0,x1]=[x1,x0];if(y1<y0)[y0,y1]=[y1,y0];
  const cl=v=>Math.max(0,Math.min(1,v));[x0,y0,x1,y1]=[cl(x0),cl(y0),cl(x1),cl(y1)];
  return(x1-x0<.05||y1-y0<.015)?null:[x0,y0,x1,y1]}
-function finishList(p,list,total,how){fillLook(list);
+function finishList(p,list,total,how){fillLook(list);p.total=total??null;
   // distanze messe in "km" ma non crescenti: sono parziali (anche se altre righe hanno già "partial")
   {const ko=list.filter(x=>x.partial==null&&x.km!=null);if(ko.length>1&&ko.some((x,i)=>i&&x.km<ko[i-1].km-1e-9))ko.forEach(x=>{x.partial=x.km;x.km=null})}
   const ns=list.map(x=>x.n).filter(v=>v!=null);
@@ -1186,6 +1234,7 @@ $('#mDel').onclick=async()=>{if(!mapTr)return;if(!await ask('Eliminare la tracci
  renderList();render();scrollCur(false);
  navigator.storage?.persist?.().catch(()=>{});
  if(!NATIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ setTimeout(()=>checkUpdate(false),1500); // in sviluppo: a ogni avvio
 })();
 }
 </script>
