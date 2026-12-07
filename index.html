@@ -35,6 +35,7 @@ label{display:block;font-size:14px;color:var(--dim)}
 .bar{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
 .bar .t{flex:1;font-weight:700;font-size:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scrollv{flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.vc{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;font-size:14px;pointer-events:none}.vc:empty{display:none}
 .ic{width:22px;height:22px;fill:currentColor;flex:0 0 auto;vertical-align:middle}
 button:has(.ic){display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .pg .row button:has(.ic){flex-direction:column;gap:2px;font-size:11px;line-height:1.1;padding:4px 2px;min-width:0}
@@ -244,7 +245,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
  <button data-m="set">Impostazioni</button>
  <button data-m="close">Chiudi</button>
 </div></dialog>
-<div id="viewer" role="dialog" aria-label="Immagine a schermo intero"><img id="vImg" alt=""><button class="vx" id="vClose" aria-label="Chiudi">✕</button><div class="vh" id="vHint">Due dita o doppio tocco per ingrandire · trascina per spostare</div></div>
+<div id="viewer" role="dialog" aria-label="Immagine a schermo intero"><img id="vImg" alt=""><button class="vx" id="vClose" aria-label="Chiudi">✕</button><div class="vc" id="vCount"></div><div class="vh" id="vHint">Due dita o doppio tocco per ingrandire · trascina per spostare</div></div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -304,27 +305,32 @@ function vwDraw(){const vw=innerWidth,vh=innerHeight,w=VW.iw*VW.k,h=VW.ih*VW.k;
  VW.x=w<=vw?(vw-w)/2:Math.min(0,Math.max(vw-w,VW.x));VW.y=h<=vh?(vh-h)/2:Math.min(0,Math.max(vh-h,VW.y));
  $('#vImg').style.transform='translate('+VW.x+'px,'+VW.y+'px) scale('+VW.k+')'}
 function vwZoom(cx,cy,k){k=Math.max(VW.fit,Math.min(VW.fit*10,k));VW.x=cx-(cx-VW.x)*k/VW.k;VW.y=cy-(cy-VW.y)*k/VW.k;VW.k=k;vwDraw()}
-function openViewer(blob){if(!blob)return;const im=$('#vImg');
- im.onload=()=>{VW.iw=im.naturalWidth;VW.ih=im.naturalHeight;VW.fit=VW.k=Math.min(innerWidth/VW.iw,innerHeight/VW.ih);VW.x=VW.y=0;vwDraw()};
- im.src=urlOf(blob);$('#viewer').classList.add('on');const h=$('#vHint');h.style.opacity=1;setTimeout(()=>h.style.opacity=0,2500);
+// set: elenco di immagini (pagine) da scorrere a sinistra/destra
+function openViewer(blob,set,idx){if(!blob)return;VW.set=set&&set.length>1?set:null;VW.i=idx||0;vwShow(blob);$('#viewer').classList.add('on');const h=$('#vHint');h.textContent='Due dita o doppio tocco per ingrandire · trascina per spostare'+(VW.set?' · scorri per cambiare pagina':'');h.style.opacity=1;setTimeout(()=>h.style.opacity=0,2500);
  try{history.pushState({rbv:1},'')}catch(e){}}
+function vwShow(blob){const im=$('#vImg');
+ im.onload=()=>{VW.iw=im.naturalWidth;VW.ih=im.naturalHeight;VW.fit=VW.k=Math.min(innerWidth/VW.iw,innerHeight/VW.ih);VW.x=VW.y=0;vwDraw()};
+ im.src=urlOf(blob);if(VW.set){const c=$('#vCount');c.textContent='Pag. '+(VW.i+1)+' / '+VW.set.length}else $('#vCount').textContent=''}
+function vwStep(d){if(!VW.set)return;const i=VW.i+d;if(i<0||i>=VW.set.length){toast(d<0?'Prima pagina':'Ultima pagina');return}VW.i=i;vwShow(VW.set[i])}
 function closeViewer(fromPop){const v=$('#viewer');if(!v.classList.contains('on'))return;v.classList.remove('on');VW.p.clear();VW.pinch=null;
  if(!fromPop&&history.state?.rbv){VW.ignorePop=true;history.back()}}
 {const v=$('#viewer');
  v.addEventListener('pointerdown',e=>{if(e.target.closest('#vClose'))return;try{v.setPointerCapture(e.pointerId)}catch(_){}
-  VW.p.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  VW.p.set(e.pointerId,{x:e.clientX,y:e.clientY});if(VW.p.size===1)VW.sw={x:e.clientX,y:e.clientY,t:Date.now(),k:VW.k};else VW.sw=null;
   if(VW.p.size===2){const[a,b]=[...VW.p.values()];VW.pinch={d:Math.hypot(a.x-b.x,a.y-b.y),cx:(a.x+b.x)/2,cy:(a.y+b.y)/2}}
   else if(VW.p.size===1){const t=Date.now();if(t-VW.tap<300){VW.tap=0;VW.k>VW.fit*1.2?vwZoom(e.clientX,e.clientY,VW.fit):vwZoom(e.clientX,e.clientY,VW.fit*3)}else VW.tap=t}});
  v.addEventListener('pointermove',e=>{const q=VW.p.get(e.pointerId);if(!q)return;
   if(VW.p.size>=2&&VW.pinch){q.x=e.clientX;q.y=e.clientY;const[a,b]=[...VW.p.values()],d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
    VW.x+=cx-VW.pinch.cx;VW.y+=cy-VW.pinch.cy;vwZoom(cx,cy,VW.k*d/Math.max(1,VW.pinch.d));VW.pinch={d,cx,cy}}
   else if(VW.p.size===1){VW.x+=e.clientX-q.x;VW.y+=e.clientY-q.y;q.x=e.clientX;q.y=e.clientY;vwDraw()}});
- const up=e=>{VW.p.delete(e.pointerId);if(VW.p.size<2)VW.pinch=null};
+ const up=e=>{const sw=VW.sw;VW.p.delete(e.pointerId);if(VW.p.size<2)VW.pinch=null;
+  // scorrimento orizzontale veloce a pagina non ingrandita: pagina precedente/seguente
+  if(sw&&e.type==='pointerup'&&VW.set&&sw.k<=VW.fit*1.05){const dx=e.clientX-sw.x,dy=e.clientY-sw.y;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5&&Date.now()-sw.t<700)vwStep(dx<0?1:-1)}VW.sw=null};
  v.addEventListener('pointerup',up);v.addEventListener('pointercancel',up);
  v.addEventListener('wheel',e=>{e.preventDefault();vwZoom(e.clientX,e.clientY,VW.k*(e.deltaY<0?1.2:1/1.2))},{passive:false});
  $('#vClose').onclick=()=>closeViewer();
  addEventListener('resize',()=>{if(v.classList.contains('on')){const r=VW.k/VW.fit;VW.fit=Math.min(innerWidth/VW.iw,innerHeight/VW.ih);VW.k=VW.fit*r;vwDraw()}});
- addEventListener('keydown',e=>{if(v.classList.contains('on')&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeViewer()}},true)}
+ addEventListener('keydown',e=>{if(!v.classList.contains('on'))return;if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeViewer()}else if(e.key==='ArrowRight')vwStep(1);else if(e.key==='ArrowLeft')vwStep(-1)},true)}
 addEventListener('popstate',()=>{if(VW.ignorePop){VW.ignorePop=false;return}if($('#viewer').classList.contains('on')){closeViewer(true);return}const d=document.querySelector('dialog[open]');if(d){d.close();return}if(!$('#v-nav').classList.contains('on'))show('nav',true)});
 function applyTheme(){document.documentElement.dataset.theme=st.theme==='day'?'day':'';$('meta[name=theme-color]').content=st.theme==='day'?'#ffffff':'#0e1311';$('#mTheme').textContent=st.theme==='day'?'Tema notte':'Tema giorno';$('#mRev').textContent='Conteggio inverso: '+(st.reverse?'sì':'no')}
 
@@ -682,7 +688,7 @@ $('#bCam').onclick=async()=>{
   const b=await toBlob(c,'image/jpeg',.92);await addFiles([new File([b],'foto.jpg',{type:'image/jpeg'})])}
  catch(e){if(!/cancel|annull/i.test(e.message||''))toast('Fotocamera: '+(e.message||e))}};
 $('#edFile').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
-$('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){const p=ed.pages[+e.target.closest('.pg').dataset.i];if(p)openViewer(p.blob);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
+$('#edPages').addEventListener('click',async e=>{if(e.target.tagName==='IMG'){const k=+e.target.closest('.pg').dataset.i,p=ed.pages[k];if(p)openViewer(p.blob,ed.pages.map(q=>q.blob),k);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.pg').dataset.i,p=ed.pages[i],a=b.dataset.a;
  if(a==='tul'){await runTulips([p]);return}
  if(a==='go'){goPageNotes(p.id);return}
  if(a==='ext'){if(p.status==='estratta'&&!await ask('Pagina già estratta: una nuova estrazione sostituisce le sue note, comprese le correzioni fatte a mano. Continuare?',null,{input:false,ok:'Rifai'}))return;await runExtract([p])}
@@ -822,11 +828,12 @@ function gridBoxes(g,extra){const bs=g.bands.slice();if(extra&&bs.length){const 
 function resolveGrid(gb,words){
  if(!gb.parts||(!gb.parts.size&&!gb.wide.size))return{...gb,double:new Set()};
  const isN=w=>/^0*\d{2,3}$/.test(String(w.text).trim());
- const hasNum=q=>!!words&&words.some(w=>isN(w)&&w.cx>=q[0]-.005&&w.cx<=q[0]+(q[2]-q[0])*.5&&w.cy>=q[1]-.02&&w.cy<=q[1]+(q[3]-q[1])*.35);
+ const hasNum=q=>!!words&&words.some(w=>isN(w)&&w.cx>=q[0]-.005&&w.cx<=q[2]&&w.cy>=q[1]-.02&&w.cy<=q[1]+(q[3]-q[1])*.3);
+ const hasDist=q=>!!words&&words.some(w=>/^\d{1,3}[.,]\d{3}$/.test(String(w.text).replace(/[|\s]/g,''))&&w.cx>=q[0]&&w.cx<=q[2]&&w.cy>=q[1]&&w.cy<=q[3]);
  const cells=[],wide=new Set(),merged=[],double=new Set(),crosses=words?crossesWith(words):()=>false;
  gb.cells.forEach((c,i)=>{const ps=gb.parts.get(i);
   if(gb.wide.has(i)&&!(words&&(hasNum(c)||(ps&&ps.some(hasNum)))))return; // fascia larga senza numero: intestazione o spazio vuoto
-  if(ps&&(!words||ps.every(hasNum))&&!(words&&crosses(c,ps))){ps.forEach(q=>cells.push(q));return}
+  if(ps&&(!words||(ps.every(hasNum)&&ps.every(hasDist)))){ps.forEach(q=>cells.push(q));return}
   cells.push(c);if(ps){merged.push(cells.length-1);if(words&&ps.every(hasNum))double.add(cells.length-1)}});
  return{...gb,cells,wide,merged,double,parts:new Map()}}
 // testo che attraversa il confine tra due parti affiancate di una casella fusa (sotto la zona dei numeri)
@@ -1013,13 +1020,16 @@ function cellFromLines(ls,dbl){
  nums.sort((a,b)=>a-b);
  return{n,...(n2!=null&&n2>n?{n2}:{}),partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,400),danger}}
 // caselle affiancate attraversate dal testo (una parola a cavallo del confine o almeno due righe continue): una sola vignetta, doppia
-function mergeCrossing(gb,words){const cells=gb.cells.map(c=>c.slice()),dbl=new Set(gb.double||[]);let changed=true;
+function mergeCrossing(gb,words,vcov){const cells=gb.cells.map(c=>c.slice()),dbl=new Set(gb.double||[]);let changed=true;
  while(changed){changed=false;
   for(let i=0;i<cells.length&&!changed;i++)for(let j=0;j<cells.length&&!changed;j++){const a=cells[i],b=cells[j];if(i===j||Math.abs(a[2]-b[0])>.006||Math.abs(a[1]-b[1])>.01||Math.abs(a[3]-b[3])>.01)continue;
    const bx=(a[2]+b[0])/2,ws=words.filter(w=>w.cy>a[1]+(a[3]-a[1])*.15&&w.cy<a[3]&&w.cx>a[0]&&w.cx<b[2]&&/[A-Za-zÀ-ÿ]{3,}/.test(w.text)&&!/^km/i.test(w.text));
    const straddle=ws.some(w=>w.x0<bx-.015&&w.x1>bx+.015);
    const rows=new Set();for(const l of ws)if(l.x1<=bx+.004)for(const r of ws)if(r.x0>=bx-.004&&r!==l&&r.x0>l.x1-.002&&Math.abs(l.cy-r.cy)<Math.max(l.h,r.h)*.6&&r.x0-l.x1<Math.max(l.h,r.h)*1.5)rows.add(Math.round(l.cy*200));
-   if(straddle||rows.size>=2){cells[i]=[a[0],Math.min(a[1],b[1]),b[2],Math.max(a[3],b[3])];cells.splice(j,1);
+   // divisore "debole" (nessuna linea vera) e casella di destra con il solo numero, senza distanza: vignetta doppia (es. 086–087)
+   const weak=vcov?vcov(bx,Math.max(a[1],b[1]),Math.min(a[3],b[3]))<.8:false,inB=w=>w.cx>b[0]&&w.cx<b[2]&&w.cy>b[1]-.02&&w.cy<b[3];
+   const bNum=words.some(w=>inB(w)&&/^0*\d{2,3}$/.test(String(w.text).trim())&&w.cy<b[1]+(b[3]-b[1])*.3),bDist=words.some(w=>inB(w)&&/^\d{1,3}[.,]\d{3}$/.test(String(w.text).replace(/[|\s]/g,'')));
+   if(weak&&(straddle||rows.size>=2||(bNum&&!bDist))){cells[i]=[a[0],Math.min(a[1],b[1]),b[2],Math.max(a[3],b[3])];cells.splice(j,1);
     const nd=new Set();for(const k of dbl){if(k===j)continue;nd.add(k>j?k-1:k)}nd.add(j<i?i-1:i);dbl.clear();nd.forEach(k=>dbl.add(k));changed=true}}}
  return{...gb,cells,double:dbl}}
 function ocrWords(r,W,H){const words=[];(r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H;words.push({text:String(w.text||''),x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)})})});return words}
@@ -1033,7 +1043,10 @@ async function extractByOcr(p,tulips){
  // parole singole (se il plugin le fornisce): una riga OCR può unire testi di vignette vicine
  const words=ocrWords(r,W,H);
  p.raw=(r.lines||[]).map(l=>(((l.x0+l.x1)/2/W).toFixed(3)+','+((l.y0+l.y1)/2/H).toFixed(3)+' '+l.text)).join('\n').slice(0,20000);
- gb=mergeCrossing(resolveGrid(gb,words),words);
+ // copertura di una linea verticale (0-1) sulla foto raddrizzata, per non unire caselle separate da un divisore vero
+ const vcov=(x,y0,y1)=>{const g=c.getContext('2d',{willReadFrequently:true}),px=Math.round(x*c.width),a=Math.round((y0+(y1-y0)*.05)*c.height),b=Math.round((y1-(y1-y0)*.05)*c.height);if(b-a<10)return 0;
+  const d=g.getImageData(Math.max(0,px-10),a,21,b-a).data;let hit=0,rows=0;for(let r=0;r<b-a;r+=2){rows++;let mn=1e9,mx=0;for(let k=0;k<21;k++){const o=(r*21+k)*4,v=d[o]+d[o+1]+d[o+2];if(v<mn)mn=v;if(v>mx)mx=v}if(mn<mx*.72&&mn<560)hit++}return hit/rows};
+ gb=mergeCrossing(resolveGrid(gb,words),words,vcov);
  const cellOf=new Map(),allCells=gb.cells;
  // vignetta di ogni parola: dentro la casella, con tolleranza in alto per i riquadri del numero che sporgono
  for(const w of words){let best=-1,bd=1;allCells.forEach((b,i)=>{if(w.cx<b[0]-.005||w.cx>b[2]+.005||w.cy<b[1]-.02||w.cy>b[3]+.003)return;const d=w.cy<b[1]?b[1]-w.cy:w.cy>b[3]?w.cy-b[3]:0;if(d<bd){bd=d;best=i}});if(best>=0)cellOf.set(w,best)}
