@@ -35,6 +35,9 @@ label{display:block;font-size:14px;color:var(--dim)}
 .bar{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
 .bar .t{flex:1;font-weight:700;font-size:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scrollv{flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.ic{width:22px;height:22px;fill:currentColor;flex:0 0 auto;vertical-align:middle}
+button:has(.ic){display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.pg .row button:has(.ic){flex-direction:column;gap:2px;font-size:11px;line-height:1.1;padding:4px 2px;min-width:0}
 .pbar{position:sticky;top:-12px;z-index:3;display:flex;gap:6px;overflow-x:auto;padding:8px 0;margin:0 0 6px;background:var(--bg)}.pbar:empty{display:none}.pbar button{flex:0 0 auto;min-width:52px;padding:8px 10px}
 /* NAV */
 .gps{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dim);white-space:nowrap}
@@ -127,11 +130,11 @@ dialog h3{margin:0 0 10px;font-size:20px}
 <!-- NAVIGAZIONE -->
 <section id="v-nav" class="view on">
  <header class="bar">
-  <button id="bMenu" aria-label="Menu">☰</button>
+  <button id="bMenu" aria-label="Menu" data-ic="menu"></button>
   <div class="t" id="bkName">Roadbook</div>
   <div class="gps" id="gps"><i></i><span id="gpsT">GPS off</span></div>
-  <button id="bVoice" aria-label="Guida vocale">🔇</button>
-  <button id="bMap">Mappa</button>
+  <button id="bVoice" aria-label="Guida vocale"></button>
+  <button id="bMap" data-ic="map">Mappa</button>
  </header>
  <div class="dash">
   <div class="odo" id="odo" title="Tocca per impostare">0.00<small>km</small></div>
@@ -157,28 +160,27 @@ dialog h3{margin:0 0 10px;font-size:20px}
 
 <!-- ELENCO ROADBOOK -->
 <section id="v-books" class="view">
- <header class="bar"><button data-go="nav">◀</button><div class="t">Roadbook</div><button id="bImpBook">Importa</button><button class="pri" id="bNewBook">+ Nuovo</button></header><input id="impFile" type="file" hidden>
+ <header class="bar"><button data-go="nav" aria-label="Indietro" data-ic="back"></button><div class="t">Roadbook</div><button id="bImpBook" data-ic="import">Importa</button><button class="pri" id="bNewBook" data-ic="add">Nuovo</button></header><input id="impFile" type="file" hidden>
  <div class="scrollv" id="books"></div>
 </section>
 
 <!-- EDITOR -->
 <section id="v-edit" class="view">
- <header class="bar"><button id="edBack">◀</button><div class="t">Modifica roadbook</div><button class="pri" id="edUse">Usa</button></header>
+ <header class="bar"><button id="edBack" aria-label="Indietro" data-ic="back"></button><div class="t">Modifica roadbook</div><button id="edShare" aria-label="Condividi roadbook" data-ic="share"></button><button class="pri" id="edUse" data-ic="check">Usa</button></header>
  <div class="scrollv">
   <label>Nome<input id="edName"></label>
-  <button id="edShare" type="button" style="width:100%;margin-top:6px">📤 Condividi roadbook</button>
   <label>Stile dei disegni<select id="edStyle"><option value="auto">Rilevamento automatico</option><option value="linee">Linee singole (tulipano classico)</option><option value="bordi">Bordi delle strade</option></select></label><p class="hint" id="edStyleH"></p>
   <h2>Pagine</h2>
   <div class="row">
-   <div style="flex:1"><input id="edCam" type="file" accept="image/*" capture="environment" hidden><button class="pri" type="button" style="width:100%" id="bCam">Scatta foto</button></div>
-   <div style="flex:1"><input id="edFile" type="file" accept="image/*,application/pdf" multiple hidden><button type="button" style="width:100%" onclick="this.previousElementSibling.click()">Carica immagini/PDF</button></div>
+   <div style="flex:1"><input id="edCam" type="file" accept="image/*" capture="environment" hidden><button class="pri" type="button" style="width:100%" id="bCam" data-ic="camera">Scatta foto</button></div>
+   <div style="flex:1"><input id="edFile" type="file" accept="image/*,application/pdf" multiple hidden><button type="button" style="width:100%" onclick="this.previousElementSibling.click()" data-ic="folder">Carica immagini/PDF</button></div>
   </div>
   <p class="hint">Fotografa ogni foglio dall'alto, piatto e ben illuminato. "Estrai" usa il modello vision configurato; "JSON" importa la risposta copiata dall'app Gemini; "Dividi" taglia la pagina in una griglia di caselle uguali (righe × colonne) da completare a mano.</p>
-  <div class="row" style="margin-bottom:8px"><button id="edExtAll">Estrai tutte</button><button id="edTulAll">🧭 Tulipani tutte</button></div>
+  <div class="row" style="margin-bottom:8px"><button id="edExtAll" data-ic="scan">Estrai tutte</button><button id="edTulAll" data-ic="compass">Tulipani tutte</button></div>
   <div class="pgs" id="edPages"></div>
   <h2>Note <span id="edCount" style="color:var(--dim);font-weight:400"></span></h2>
   <div class="row" style="margin-bottom:8px">
-   <button id="edAdd">+ Nota</button><button id="edPart">Completa km/parziali</button>
+   <button id="edAdd" data-ic="add">Nota</button><button id="edPart" data-ic="sum">Completa km/parziali</button>
   </div>
   <div id="edPbar" class="pbar"></div>
   <div id="edNotes"></div>
@@ -187,14 +189,14 @@ dialog h3{margin:0 0 10px;font-size:20px}
 
 <!-- MAPPA -->
 <section id="v-map" class="view">
- <header class="bar"><button data-go="nav">◀ Navigazione</button><select id="trkSel" style="flex:1"></select></header>
+ <header class="bar"><button data-go="nav" data-ic="back">Navigazione</button><select id="trkSel" style="flex:1"></select></header>
  <div id="mapEl"></div>
  <div class="ftr"><button id="mCenter">Centra</button><button id="mGpx">Esporta GPX</button><button id="mShare">Condividi</button><button id="mDel" class="bad">Elimina</button></div>
 </section>
 
 <!-- IMPOSTAZIONI -->
 <section id="v-set" class="view">
- <header class="bar"><button data-go="nav">◀</button><div class="t">Impostazioni</div></header>
+ <header class="bar"><button data-go="nav" aria-label="Indietro" data-ic="back"></button><div class="t">Impostazioni</div></header>
  <div class="scrollv">
   <div class="card">
    <h2 style="margin-top:0">Estrazione</h2>
@@ -223,7 +225,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <p class="hint">Avvisa in anticipo (di più se vai veloce, così la frase finisce prima del punto) e di nuovo sul punto. Tocca la nota corrente per riascoltarla.</p>
   </div>
   <p class="hint" id="appVer"></p>
-  <button id="sUpd" type="button" style="width:100%">Controlla aggiornamenti</button>
+  <button id="sUpd" type="button" style="width:100%" data-ic="update">Controlla aggiornamenti</button>
   <p class="hint">Tasti (telecomando Bluetooth/tastiera): ▶ / ↓ / PagGiù = nota successiva · ◀ / ↑ / PagSu = precedente · Invio / Spazio = conferma · + / − = trip ±10 m.</p>
  </div>
 </section>
@@ -390,7 +392,7 @@ function renderList(){
  if(!book){L.innerHTML='<li class="empty" style="border:0;background:none">Nessun roadbook caricato.<br><button class="pri" id="eNew">+ Crea roadbook</button></li>';$('#eNew').onclick=()=>openEditor();return}
  if(!n.length){L.innerHTML='<li class="empty" style="border:0;background:none">Il roadbook non ha ancora note.<br><button class="pri" id="eEd">Modifica roadbook</button></li>';$('#eEd').onclick=()=>openEditor(book.id);return}
  const labs=noteLabels(n);L.innerHTML=n.map((x,i)=>{const dg=x.danger>0?'<span class="dg">'+'!'.repeat(Math.min(3,x.danger))+'</span>':'';
-  return '<li data-i="'+i+'" class="'+(i<st.idx?'done':i===st.idx?'cur':'')+'"><div class="nh"><b>'+esc(x.n!=null?x.n:(labs[i]||'·'))+'</b><span class="km">'+fmt(x.km)+'</span>'+(x.partial!=null?'<span style="color:var(--dim)">+'+fmt(x.partial)+'</span>':'')+(x.cap!=null?'<span>'+esc(Math.round(x.cap))+'°</span>':'')+dg+'<span class="rem" id="r'+i+'"></span></div>'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+(x.text?'<p>'+esc(x.text)+'</p>':'')+'</li>'}).join('')+
+  return '<li data-i="'+i+'" class="'+(i<st.idx?'done':i===st.idx?'cur':'')+'"><div class="nh"><b>'+esc(x.n!=null?x.n+(x.n2?'–'+x.n2:''):(labs[i]||'·'))+'</b><span class="km">'+fmt(x.km)+'</span>'+(x.partial!=null?'<span style="color:var(--dim)">+'+fmt(x.partial)+'</span>':'')+(x.cap!=null?'<span>'+esc(Math.round(x.cap))+'°</span>':'')+dg+'<span class="rem" id="r'+i+'"></span></div>'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+(x.text?'<p>'+esc(x.text)+'</p>':'')+'</li>'}).join('')+
   '<li data-i="'+n.length+'" class="'+(st.idx>=n.length?'cur':'')+'"><div class="nh"><b>■</b><span>Fine roadbook</span></div></li>';
 }
 function scrollCur(smooth=true){const L=$('#list'),e=L.querySelector('li[data-i="'+st.idx+'"]');if(!e)return;const prev=e.previousElementSibling;const off=prev?Math.min(70,prev.offsetHeight*.35):8;L.scrollTo({top:Math.max(0,e.offsetTop-off),behavior:smooth?'smooth':'auto'})}
@@ -433,16 +435,43 @@ const LOOK='GUARDA LA VIGNETTA';
 // testo utile: almeno una parola di 4 lettere o DX/SX, dopo aver tolto telefoni e numeri
 function meaningful(t){const c=String(t||'').replace(/\+?\d[\d\s\-\/.]{6,}\w*/g,' ').replace(/\d+[.,]?\d*/g,' ');return /[A-Za-zÀ-ÿ]{4,}/.test(c)||/\b(dx|sx|DX|SX)\b/.test(c)}
 // OCR: 0 e 1 dentro parole di lettere sono O e I (ADAGI0 → ADAGIO); sigle come SP10 restano
-function fixOcrText(t){return String(t??'').replace(/[A-Za-zÀ-ÿ01]+/g,w=>{if(!/[01]/.test(w)||!/[A-Za-zÀ-ÿ]/.test(w)||/^[A-Za-zÀ-ÿ]{1,3}[01]+$/.test(w))return w;
+function fixOcrText(t){return String(t??'').replace(/(^|[\s,;])[DOQo0]{3,}(?=[\s,;.]|$)/g,'$1').replace(/\s{2,}/g,' ').trim().replace(/[A-Za-zÀ-ÿ01]+/g,w=>{if(!/[01]/.test(w)||!/[A-Za-zÀ-ÿ]/.test(w)||/^[A-Za-zÀ-ÿ]{1,3}[01]+$/.test(w))return w;
  const up=(w.match(/[A-ZÀ-Þ]/g)||[]).length>=(w.match(/[a-zß-ÿ]/g)||[]).length;return w.replace(/0/g,up?'O':'o').replace(/1/g,up?'I':'i')})}
 function fillLook(list){for(const x of list)if(!meaningful(x.text))x.text=LOOK}
+// ---------- icone (Material Icons, Apache 2.0, incluse nell'app) ----------
+const ICP={menu:'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',map:'M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z',
+ volume:'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+ mute:'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z',
+ back:'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',check:'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',add:'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+ share:'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z',
+ import:'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',update:'M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
+ camera:'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
+ folder:'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z',
+ scan:'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+ compass:'M12 10.9c-.61 0-1.1.49-1.1 1.1s.49 1.1 1.1 1.1c.61 0 1.1-.49 1.1-1.1s-.49-1.1-1.1-1.1zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm2.19 12.19L6 18l3.81-8.19L18 6l-3.81 8.19z',
+ list:'M3 14h4v-4H3v4zm0 5h4v-4H3v4zM3 9h4V5H3v4zm5 5h13v-4H8v4zm0 5h13v-4H8v4zM8 5v4h13V5H8z',
+ json:'M4 7v2c0 .55-.45 1-1 1H2v4h1c.55 0 1 .45 1 1v2c0 1.65 1.35 3 3 3h3v-2H7c-.55 0-1-.45-1-1v-2c0-1.3-.84-2.42-2-2.83v-.34C5.16 11.42 6 10.3 6 9V7c0-.55.45-1 1-1h3V4H7C5.35 4 4 5.35 4 7zm17 3c-.55 0-1-.45-1-1V7c0-1.65-1.35-3-3-3h-3v2h3c.55 0 1 .45 1 1v2c0 1.3.84 2.42 2 2.83v.34c-1.16.41-2 1.52-2 2.83v2c0 .55-.45 1-1 1h-3v2h3c1.65 0 3-1.35 3-3v-2c0-.55.45-1 1-1h1v-4h-1z',
+ chat:'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z',
+ grid:'M20 2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 20H4v-4h4v4zm0-6H4v-4h4v4zm0-6H4V4h4v4zm6 12h-4v-4h4v4zm0-6h-4v-4h4v4zm0-6h-4V4h4v4zm6 12h-4v-4h4v4zm0-6h-4v-4h4v4zm0-6h-4V4h4v4z',
+ rotate:'M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z',
+ up:'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z',down:'M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z',
+ delete:'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',sum:'M18 4H6v2l6.5 6L6 18v2h12v-3h-7l5-5-5-5h7z'};
+const ic=n=>'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(ICP[n]||'')+'"/></svg>';
+document.querySelectorAll('[data-ic]').forEach(b=>b.insertAdjacentHTML('afterbegin',ic(b.dataset.ic)));
+// tocco lungo su un pulsante con sola icona: mostra il nome
+{let lt=null,fired=false;
+ document.addEventListener('pointerdown',e=>{const b=e.target.closest('button[aria-label]');if(!b||b.textContent.trim())return;fired=false;clearTimeout(lt);lt=setTimeout(()=>{fired=true;toast(b.getAttribute('aria-label'))},550)},true);
+ ['pointerup','pointercancel','pointerleave'].forEach(t=>document.addEventListener(t,()=>clearTimeout(lt),true));
+ document.addEventListener('click',e=>{if(fired){fired=false;e.stopPropagation();e.preventDefault()}},true);
+ document.addEventListener('contextmenu',e=>{if(e.target.closest('button'))e.preventDefault()},true)}
+
 // ---------- file .roadbook (condivisione e importazione) ----------
 // Formato: {format:"roadbook4x4",version:1,name,style,notes:[{n,km,partial,cap,text,danger,page,image?,box?}],pages?:[{image,status,total}]}
 // Una nota senza "image" ma con "page" e "box" (0-1000, come le risposte dei modelli) viene ritagliata all'importazione.
 const dataUrlToBlob=async u=>(await fetch(u)).blob();
 async function bookFile(b,full){
  const pages=full?await Promise.all(b.pages.map(async p=>({image:await blobToDataUrl(p.blob),status:p.status==='estratta'?'estratta':'',info:p.err||''}))):undefined;
- const notes=await Promise.all(b.notes.map(async x=>({n:x.n??null,km:x.km??null,partial:x.partial??null,cap:x.cap??null,text:x.text||'',danger:x.danger||0,page:b.pages.findIndex(p=>p.id===x.page),image:x.img?await blobToDataUrl(x.img):null})));
+ const notes=await Promise.all(b.notes.map(async x=>({n:x.n??null,...(x.n2?{n2:x.n2}:{}),km:x.km??null,partial:x.partial??null,cap:x.cap??null,text:x.text||'',danger:x.danger||0,page:b.pages.findIndex(p=>p.id===x.page),image:x.img?await blobToDataUrl(x.img):null})));
  notes.forEach(x=>{if(x.page<0)x.page=null});
  return JSON.stringify({format:'roadbook4x4',version:1,app:APPVER,name:b.name,created:b.created,style:b.style||'auto',styleDetected:b.styleDetected||null,notes,...(full?{pages}:{})})}
 const bookFileName=b=>(String(b.name||'roadbook').replace(/[^\w\-À-ÿ ]+/g,'').trim().replace(/\s+/g,'-')||'roadbook')+'.rbk';
@@ -464,7 +493,7 @@ async function importBookText(txt){
  try{
   // note già pronte (con immagine) oppure solo testo
   for(const x of d.notes){if(!x||(x.page!=null&&x.box&&!x.image&&nb.pages[x.page]))continue;
-   nb.notes.push({id:uid(),page:x.page!=null&&nb.pages[x.page]?nb.pages[x.page].id:null,n:num(x.n),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text||''),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),...(x.image?{img:await dataUrlToBlob(x.image)}:{})})}
+   nb.notes.push({id:uid(),page:x.page!=null&&nb.pages[x.page]?nb.pages[x.page].id:null,n:num(x.n),...(num(x.n2)?{n2:num(x.n2)}:{}),km:num(x.km),partial:num(x.partial),cap:num(x.cap),text:String(x.text||''),danger:Math.max(0,Math.min(3,Math.round(num(x.danger)||0))),...(x.image?{img:await dataUrlToBlob(x.image)}:{})})}
   // note preparate fuori dall'app (riquadro sulla pagina): ritaglio con il rilevamento della griglia
   for(let i=0;i<nb.pages.length;i++){const rows=d.notes.filter(x=>x&&x.page===i&&x.box&&!x.image);if(!rows.length)continue;const p=nb.pages[i];
    const tot=num((d.pages[i]||{}).total);const {rows:rr,total}=parseJSON(JSON.stringify({page_total:tot,rows:rows.map(x=>({n:x.n,km:x.km,partial:x.partial,cap:x.cap,text:x.text,danger:x.danger,box:x.box}))}));
@@ -497,7 +526,7 @@ const VS={idx:-1,pre:false,pre2:false,now:false,preFor:-1,busy:false,queued:null
 function spokenText(x){let t=String(x?.text||'').replace(LOOK,'guarda la vignetta').replace(/↳|\(LLM\)/g,'').replace(/\bDX\b/g,'destra').replace(/\bSX\b/g,'sinistra').replace(/\bkm\.?\s*/gi,'').replace(/\s+/g,' ').trim();
  return t.replace(/^[,;.\s]+|[,;\s]+$/g,'')}
 function shortText(x){const t=spokenText(x);const c=t.split(/[;,.(]/)[0].trim();const w=c.split(' ');return w.length>7?w.slice(0,7).join(' '):c}
-function noteLabel(x,i){return 'nota '+(x?.n!=null?x.n:String(labelOf(notes(),i)||i+1).replace('.',' '))}
+function noteLabel(x,i){return 'nota '+(x?.n!=null?x.n+(x.n2?' e '+x.n2:''):String(labelOf(notes(),i)||i+1).replace('.',' '))}
 function distWords(m){if(m>=1000){const k=Math.round(m/100)/10;return String(k).replace('.',',')+(k===1?' chilometro':' chilometri')}const r=m>=200?Math.round(m/50)*50:Math.max(10,Math.round(m/10)*10);return r+' metri'}
 const sayDur=t=>String(t).split(/\s+/).filter(Boolean).length/2.5+.6; // secondi
 const vSpeed=()=>Math.max(3,(running&&spd!=null?spd:30)/3.6); // m/s (minimo ~11 km/h)
@@ -534,7 +563,7 @@ function voiceTick(){if(!S.voice||!running)return;voiceReset();const n=notes(),x
   const t=fit(close?[D+(full||lab)+', poi dopo '+distWords(g)+': '+ty,D+(sh||lab)+', poi '+shortText(y),D+(full||lab),D+(sh||lab)]:[D+(full||lab),D+(sh||lab)],avail);
   if(t){if(t.includes(', poi '))VS.preFor=st.idx+1;speakNow(t)}return}
  if(VS.pre&&!VS.pre2&&x.danger>=3&&r<=preDist(sh)/2){VS.pre2=true;const t='Attenzione! '+(shortText(x)||lab);if(sayDur(t)<(r-nowD)/v-.5)speakNow(t)}}
-function voiceUi(){const b=$('#bVoice');b.textContent=S.voice?'🔊':'🔇';b.classList.toggle('pri',!!S.voice);if(!S.voice){VS.queued=null;try{VC?VC.stop():window.speechSynthesis?.cancel()}catch(e){}}}
+function voiceUi(){const b=$('#bVoice');b.innerHTML=ic(S.voice?'volume':'mute');b.classList.toggle('pri',!!S.voice);if(!S.voice){VS.queued=null;try{VC?VC.stop():window.speechSynthesis?.cancel()}catch(e){}}}
 $('#bVoice').onclick=()=>{S.voice=!S.voice;DB.put('kv',S,'settings').catch(()=>{});voiceUi();toast(S.voice?'Guida vocale attiva':'Guida vocale spenta');if(S.voice){VS.idx=-1;voiceAnnounce('repeat')}};
 
 // ---------- tasto Indietro (APK) ----------
@@ -591,7 +620,7 @@ const saveEd=()=>{clearTimeout(edT);edT=setTimeout(async()=>{await DB.put('books
 async function openEditor(id){ed=id?await DB.get('books',id):{id:uid(),name:'Roadbook '+new Date().toLocaleDateString('it-IT'),created:Date.now(),pages:[],notes:[]};if(!id)await DB.put('books',ed);renderEd();show('edit')}
 function renderEd(){
  $('#edName').value=ed.name;$('#edStyle').value=ed.style||'auto';$('#edStyleH').textContent=(ed.style||'auto')==='auto'?(ed.styleDetected?'Rilevato: '+(ed.styleDetected==='bordi'?'bordi delle strade':'linee singole')+'. Se è sbagliato, sceglilo qui.':'Verrà rilevato alla prima richiesta al modello.'):'Scelto a mano: usato in tutte le richieste al modello.';
- $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">Estrai</button><button data-a="json">JSON</button>'+(p.raw?'<button data-a="raw">Risposta</button>':'')+'<button data-a="slice">Dividi</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>🧭 Tulipani</button><button data-a="go"'+(ed.notes.some(x=>x.page===p.id)?'':' disabled')+'>Vignette ↓</button></div><div class="row"><button data-a="rot">Ruota</button><button data-a="up">↑</button><button data-a="delp" class="bad">✕</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
+ $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">'+ic('scan')+'Estrai</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>'+ic('compass')+'Tulipani</button><button data-a="go"'+(ed.notes.some(x=>x.page===p.id)?'':' disabled')+'>'+ic('list')+'Vignette</button></div><div class="row"><button data-a="json" aria-label="JSON">'+ic('json')+'</button>'+(p.raw?'<button data-a="raw" aria-label="Risposta del modello">'+ic('chat')+'</button>':'')+'<button data-a="slice" aria-label="Dividi in caselle">'+ic('grid')+'</button><button data-a="rot" aria-label="Ruota">'+ic('rotate')+'</button><button data-a="up" aria-label="Sposta su">'+ic('up')+'</button><button data-a="delp" class="bad" aria-label="Elimina pagina">'+ic('delete')+'</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
  renderEdNotes();
 }
 function goPageNotes(pid){const i=ed.notes.findIndex(x=>(x.page||null)===pid);const el=i>=0&&$('#edNotes .ne[data-i="'+i+'"]');if(!el)return;
@@ -603,15 +632,17 @@ function renderEdNotes(){
  {const has=ed.pages.map((p,i)=>ed.notes.some(x=>x.page===p.id)?'<button data-pg="'+esc(p.id)+'">Pag. '+(i+1)+'</button>':'').join('')+(ed.notes.some(x=>!x.page||!ed.pages.some(p=>p.id===x.page))?'<button data-pg="">Altre</button>':'');
   $('#edPbar').innerHTML=ed.pages.length>1||ed.notes.length>12?has:''}
  const labs=noteLabels(ed.notes);$('#edNotes').innerHTML=ed.notes.map((x,i)=>'<div class="ne" data-i="'+i+'">'+(x.img?'<img src="'+urlOf(x.img)+'" alt="">':'')+
-  '<div class="ng"><label>N°<input data-f="n" value="'+esc(x.n??'')+'" placeholder="'+esc(x.n==null?labs[i]||'':'')+'" inputmode="numeric"></label><label>Km<input data-f="km" value="'+esc(x.km??'')+'" inputmode="decimal"></label><label>Parz.<input data-f="partial" value="'+esc(x.partial??'')+'" inputmode="decimal"></label><label>CAP<input data-f="cap" value="'+esc(x.cap??'')+'" inputmode="numeric"></label><label>Peric.<select data-f="danger">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+((x.danger||0)===v?' selected':'')+'>'+(v?'!'.repeat(v):'—')+'</option>').join('')+'</select></label></div>'+
-  '<label>Indicazioni<textarea data-f="text" rows="2">'+esc(x.text||'')+'</textarea></label><div class="na"><button data-a="nu">↑</button><button data-a="nd">↓</button><button data-a="nx" class="bad">Elimina</button></div></div>').join('');
+  '<div class="ng"><label>N°<input data-f="n" value="'+esc(x.n!=null?x.n+(x.n2?'-'+x.n2:''):'')+'" placeholder="'+esc(x.n==null?labs[i]||'':'')+'" inputmode="text"></label><label>Km<input data-f="km" value="'+esc(x.km??'')+'" inputmode="decimal"></label><label>Parz.<input data-f="partial" value="'+esc(x.partial??'')+'" inputmode="decimal"></label><label>CAP<input data-f="cap" value="'+esc(x.cap??'')+'" inputmode="numeric"></label><label>Peric.<select data-f="danger">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+((x.danger||0)===v?' selected':'')+'>'+(v?'!'.repeat(v):'—')+'</option>').join('')+'</select></label></div>'+
+  '<label>Indicazioni<textarea data-f="text" rows="2">'+esc(x.text||'')+'</textarea></label><div class="na"><button data-a="nu" aria-label="Sposta su">'+ic('up')+'</button><button data-a="nd" aria-label="Sposta giù">'+ic('down')+'</button><button data-a="nx" class="bad" aria-label="Elimina nota">'+ic('delete')+'</button></div></div>').join('');
 }
 $('#edPbar').onclick=e=>{const b=e.target.closest('button[data-pg]');if(b)goPageNotes(b.dataset.pg||null)};
 $('#edStyle').onchange=e=>{ed.style=e.target.value;if(ed.style==='auto')delete ed.styleDetected;renderEd();saveEd()};
 $('#edName').onchange=e=>{ed.name=e.target.value.trim()||'Roadbook';saveEd()};
 $('#edBack').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);if(book&&book.id===ed.id)book=ed;openBooks()};
 $('#edUse').onclick=async()=>{clearTimeout(edT);await DB.put('books',ed);await useBook(ed.id)};
-$('#edNotes').addEventListener('change',e=>{const f=e.target.dataset.f;if(!f)return;const x=ed.notes[+e.target.closest('.ne').dataset.i];const v=e.target.value;x[f]=f==='text'?v:f==='danger'?+v:num(v);saveEd()});
+$('#edNotes').addEventListener('change',e=>{const f=e.target.dataset.f;if(!f)return;const x=ed.notes[+e.target.closest('.ne').dataset.i];const v=e.target.value;
+ if(f==='n'){const m=String(v).match(/^\s*0*(\d+)\s*[-–/]\s*0*(\d+)\s*$/);if(m){x.n=+m[1];x.n2=+m[2]>+m[1]?+m[2]:undefined;if(!x.n2)delete x.n2}else{x.n=num(v);delete x.n2}saveEd();return}
+ x[f]=f==='text'?v:f==='danger'?+v:num(v);saveEd()});
 $('#edNotes').addEventListener('click',e=>{if(e.target.tagName==='IMG'){const x=ed.notes[+e.target.closest('.ne').dataset.i];if(x?.img)openViewer(x.img);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.ne').dataset.i,a=b.dataset.a,n=ed.notes;
  if(a==='nx')n.splice(i,1);else if(a==='nu'&&i>0)[n[i-1],n[i]]=[n[i],n[i-1]];else if(a==='nd'&&i<n.length-1)[n[i+1],n[i]]=[n[i],n[i+1]];else return;renderEdNotes();saveEd()});
 $('#edAdd').onclick=()=>{const l=ed.notes[ed.notes.length-1];ed.notes.push({id:uid(),page:null,n:l&&l.n!=null?+l.n+1:ed.notes.length+1,km:null,partial:null,cap:null,text:'',danger:0,img:null});renderEdNotes();saveEd();const ne=$('#edNotes').lastElementChild;ne?.scrollIntoView({block:'center'})};
@@ -758,7 +789,12 @@ async function detectGrid(blob){
   const out=kept.map(b=>{let v=b.vl,vf=v;
    if(mode>=2&&!(v.length===mode&&v.every((q,k)=>Math.abs(q-ref[k])<W*.05))){const pick=ref.map(r=>{let best=null;for(const q of v)if(Math.abs(q-r)<W*.05&&(best==null||Math.abs(q-r)<Math.abs(best-r)))best=q;return best});
     // divisore interno mancante: lo rimetto solo se c'è almeno una traccia di linea, altrimenti le celle sono fuse
-    v=pick.map((q,k)=>{if(q!=null)return q;if(k===0||k===ref.length-1)return ref[k];const r=Math.round(ref[k]),d=Math.round(W*.012);let mx=0;for(let x=Math.max(0,r-d);x<=Math.min(W-1,r+d);x++)mx=Math.max(mx,b.cp[x]);return mx>=.35*b.hg?ref[k]:null}).filter(q=>q!=null);vf=pick.map((q,k)=>q??ref[k])}
+    v=pick.map((q,k)=>{if(q!=null)return q;if(k===0||k===ref.length-1)return ref[k];const r=Math.round(ref[k]),d=Math.round(W*.012);let mx=0;for(let x=Math.max(0,r-d);x<=Math.min(W-1,r+d);x++)mx=Math.max(mx,b.cp[x]);return mx>=.35*b.hg?ref[k]:null}).filter(q=>q!=null);vf=pick.map((q,k)=>q??ref[k]);
+    // divisori ben marcati fuori dalle colonne standard (es. vignetta più larga accanto a una più stretta): si tengono
+    // solo nelle righe a cui manca un divisore standard, e solo se la linea copre quasi tutta l'altezza della riga
+    const miss=pick.slice(1,-1).some(q=>q==null),lo=ref[0],hi=ref[ref.length-1],strong=q=>{let mx=0;for(let x=Math.max(0,Math.round(q)-3);x<=Math.min(W-1,Math.round(q)+3);x++)mx=Math.max(mx,b.cp[x]);return mx>=.9*b.hg};
+    const extra=miss?b.vl.filter(q=>q>lo+W*.06&&q<hi-W*.06&&ref.every(r=>Math.abs(q-r)>=W*.05)&&strong(q)):[];
+    if(extra.length){const add=a=>[...a,...extra].sort((p,q)=>p-q).filter((q,i,a2)=>!i||q-a2[i-1]>W*.04);v=add(v);vf=add(vf)}}
    const cells=[];for(let k=0;k+1<v.length;k++)cells.push([v[k]/W,v[k+1]/W]);
    const x0=v.length>=2?v[0]/W:0,x1=v.length>=2?v[v.length-1]/W:1;
    const fine=[];for(let k=0;k+1<vf.length;k++)fine.push([vf[k]/W,vf[k+1]/W]);
@@ -784,15 +820,19 @@ function gridBoxes(g,extra){const bs=g.bands.slice();if(extra&&bs.length){const 
 // caselle fuse: si dividono nelle parti se ognuna ha il suo numero di vignetta (OCR), altrimenti restano unite.
 // Senza OCR: comportamento classico (griglia regolare) e fasce larghe scartate.
 function resolveGrid(gb,words){
- if(!gb.parts||(!gb.parts.size&&!gb.wide.size))return gb;
+ if(!gb.parts||(!gb.parts.size&&!gb.wide.size))return{...gb,double:new Set()};
  const isN=w=>/^0*\d{2,3}$/.test(String(w.text).trim());
  const hasNum=q=>!!words&&words.some(w=>isN(w)&&w.cx>=q[0]-.005&&w.cx<=q[0]+(q[2]-q[0])*.5&&w.cy>=q[1]-.02&&w.cy<=q[1]+(q[3]-q[1])*.35);
- const cells=[],wide=new Set(),merged=[];
+ const cells=[],wide=new Set(),merged=[],double=new Set(),crosses=words?crossesWith(words):()=>false;
  gb.cells.forEach((c,i)=>{const ps=gb.parts.get(i);
   if(gb.wide.has(i)&&!(words&&(hasNum(c)||(ps&&ps.some(hasNum)))))return; // fascia larga senza numero: intestazione o spazio vuoto
-  if(ps&&(!words||ps.every(hasNum))){ps.forEach(q=>cells.push(q));return}
-  cells.push(c);if(ps)merged.push(cells.length-1)});
- return{...gb,cells,wide,merged,parts:new Map()}}
+  if(ps&&(!words||ps.every(hasNum))&&!(words&&crosses(c,ps))){ps.forEach(q=>cells.push(q));return}
+  cells.push(c);if(ps){merged.push(cells.length-1);if(words&&ps.every(hasNum))double.add(cells.length-1)}});
+ return{...gb,cells,wide,merged,double,parts:new Map()}}
+// testo che attraversa il confine tra due parti affiancate di una casella fusa (sotto la zona dei numeri)
+function crossesWith(words){return (c,ps)=>{const xs=[...new Set(ps.map(q=>+q[2].toFixed(4)))].filter(x=>x<c[2]-.01);if(!xs.length)return false;
+ const ws=words.filter(w=>w.cx>c[0]&&w.cx<c[2]&&w.cy>c[1]+(c[3]-c[1])*.12&&w.cy<c[3]);
+ return xs.some(bx=>ws.some(w=>w.x0<bx-.004&&w.x1>bx+.004)||ws.some(a=>ws.some(b=>a!==b&&a.x1<=bx+.004&&b.x0>=bx-.004&&b.x0>a.x1-.002&&Math.abs(a.cy-b.cy)<Math.max(a.h,b.h)*.6&&b.x0-a.x1<Math.max(a.h,b.h)*2.5)))}}
 window.__rbGrid={detectGrid,gridBoxes};
 async function cropAll(blob,boxes,angle=0,pad=.012){
  const bmp=angle?await rotatedCanvas(blob,angle,0):await createImageBitmap(blob),W=bmp.width,H=bmp.height,out=[];
@@ -953,11 +993,17 @@ function fixNumbering(list){
   else if(p!=null&&k>=2&&N(k-2)===p-1&&n!==p+1&&!(n>p))list[ix[k]].n=p+1}}
 // ---------- OCR sul dispositivo (ML Kit) ----------
 const DIST_RE=/^(?:km[.,]?)?\s*(\d{1,3})\s*[.,]\s*(\d{3})$/i;
-function cellFromLines(ls){
+function cellFromLines(ls,dbl){
  // ls: righe con coordinate relative alla casella (rx,ry centro, 0-1), ordinate dall'alto
- let n=null;const nums=[],texts=[];let danger=0;
- for(const l of ls){const t=l.text.replace(/[|\[\]{}¦]/g,' ').replace(/\s{2,}/g,' ').trim();if(!t)continue;
+ let n=null,n2=null;const nums=[],texts=[];let danger=0;
+ // numeri della vignetta nel bordo alto (anche al centro): il più a sinistra è il numero, nelle doppie il secondo è n2
+ const tops=ls.map(l=>({l,m:String(l.text).replace(/[|\[\]{}¦]/g,' ').trim().match(/^0*(\d{2,3})$/)})).filter(o=>o.m&&o.l.ry<.3).sort((a,b)=>a.l.rx-b.l.rx);
+ if(tops.length){n=+tops[0].m[1];if(dbl&&tops[1])n2=+tops[1].m[1]}
+ const used=new Set(tops.slice(0,dbl?2:1).map(o=>o.l));
+ for(const l of ls){if(used.has(l))continue;let t=l.text.replace(/[|\[\]{}¦]/g,' ').replace(/\s{2,}/g,' ').trim();if(!t)continue;
   if(/^km[.,]?$/i.test(t))continue;
+  // riquadro del numero letto sulla stessa riga del testo ("103 siete sul percorso base")
+  const mG=t.match(/^0*(\d{2,3})\s+([A-Za-zÀ-ÿ].*)$/);if(mG&&n==null&&l.ry<.3){n=+mG[1];t=mG[2]}
   const mN=t.match(/^0*(\d{1,3})$/);if(mN&&n==null&&l.ry<.35&&l.rx<.5){n=+mN[1];continue}
   const md=t.replace(/\s+/g,' ').match(DIST_RE);if(md){nums.push(+(md[1]+'.'+md[2]));continue}
   if(/^!{1,3}$/.test(t)){danger=Math.max(danger,t.length);continue}
@@ -965,7 +1011,17 @@ function cellFromLines(ls){
   const tt=t.replace(/^km[.,]?\s*/i,'');if(tt.replace(/[^A-Za-zÀ-ÿ]/g,'').length>=2)texts.push(tt);
  }
  nums.sort((a,b)=>a-b);
- return{n,partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,300),danger}}
+ return{n,...(n2!=null&&n2>n?{n2}:{}),partial:nums.length?nums[0]:null,km:nums.length>1?nums[nums.length-1]:null,text:texts.join(' ').replace(/\s{2,}/g,' ').slice(0,400),danger}}
+// caselle affiancate attraversate dal testo (una parola a cavallo del confine o almeno due righe continue): una sola vignetta, doppia
+function mergeCrossing(gb,words){const cells=gb.cells.map(c=>c.slice()),dbl=new Set(gb.double||[]);let changed=true;
+ while(changed){changed=false;
+  for(let i=0;i<cells.length&&!changed;i++)for(let j=0;j<cells.length&&!changed;j++){const a=cells[i],b=cells[j];if(i===j||Math.abs(a[2]-b[0])>.006||Math.abs(a[1]-b[1])>.01||Math.abs(a[3]-b[3])>.01)continue;
+   const bx=(a[2]+b[0])/2,ws=words.filter(w=>w.cy>a[1]+(a[3]-a[1])*.15&&w.cy<a[3]&&w.cx>a[0]&&w.cx<b[2]&&/[A-Za-zÀ-ÿ]{3,}/.test(w.text)&&!/^km/i.test(w.text));
+   const straddle=ws.some(w=>w.x0<bx-.015&&w.x1>bx+.015);
+   const rows=new Set();for(const l of ws)if(l.x1<=bx+.004)for(const r of ws)if(r.x0>=bx-.004&&r!==l&&r.x0>l.x1-.002&&Math.abs(l.cy-r.cy)<Math.max(l.h,r.h)*.6&&r.x0-l.x1<Math.max(l.h,r.h)*1.5)rows.add(Math.round(l.cy*200));
+   if(straddle||rows.size>=2){cells[i]=[a[0],Math.min(a[1],b[1]),b[2],Math.max(a[3],b[3])];cells.splice(j,1);
+    const nd=new Set();for(const k of dbl){if(k===j)continue;nd.add(k>j?k-1:k)}nd.add(j<i?i-1:i);dbl.clear();nd.forEach(k=>dbl.add(k));changed=true}}}
+ return{...gb,cells,double:dbl}}
 function ocrWords(r,W,H){const words=[];(r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H;words.push({text:String(w.text||''),x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)})})});return words}
 async function extractByOcr(p,tulips){
  const g=await detectGrid(p.blob);if(!g)throw new Error('griglia non trovata: usa "Dividi" o un altro motore');
@@ -977,7 +1033,7 @@ async function extractByOcr(p,tulips){
  // parole singole (se il plugin le fornisce): una riga OCR può unire testi di vignette vicine
  const words=ocrWords(r,W,H);
  p.raw=(r.lines||[]).map(l=>(((l.x0+l.x1)/2/W).toFixed(3)+','+((l.y0+l.y1)/2/H).toFixed(3)+' '+l.text)).join('\n').slice(0,20000);
- gb=resolveGrid(gb,words);
+ gb=mergeCrossing(resolveGrid(gb,words),words);
  const cellOf=new Map(),allCells=gb.cells;
  // vignetta di ogni parola: dentro la casella, con tolleranza in alto per i riquadri del numero che sporgono
  for(const w of words){let best=-1,bd=1;allCells.forEach((b,i)=>{if(w.cx<b[0]-.005||w.cx>b[2]+.005||w.cy<b[1]-.02||w.cy>b[3]+.003)return;const d=w.cy<b[1]?b[1]-w.cy:w.cy>b[3]?w.cy-b[3]:0;if(d<bd){bd=d;best=i}});if(best>=0)cellOf.set(w,best)}
@@ -996,10 +1052,11 @@ async function extractByOcr(p,tulips){
  if(cellsPerRow>1){const oneDist=rowsB.filter(rb=>gb.cells.filter(cb=>cb[1]===rb[1]&&pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length===1).length;
   if(oneDist>=rowsB.length*.6&&gb.cells.filter(cb=>pick(cb).some(l=>DIST_RE.test(l.text.trim()))).length<=rowsB.length)units=rowsB}
  const imgs=await cropAll(p.blob,units,g.angle,.005),list=[];
- units.forEach((b,i)=>{const ls=pick(b);if(!ls.length)return;const o=cellFromLines(ls);
-  if(o.partial==null&&o.km==null&&!o.text)return; // vignetta vuota (solo il numero)
-  if(o.n==null&&o.partial==null&&o.km==null&&o.text.length<25)return;
-  list.push({...o,cap:null,img:imgs[i]})});
+ // le vignette vuote restano (le elimina l'utente); "blank" = quasi senza inchiostro, non si chiedono al modello
+ const ink=b=>{const g=c.getContext('2d',{willReadFrequently:true}),x0=Math.round((b[0]+(b[2]-b[0])*.08)*c.width),y0=Math.round((b[1]+(b[3]-b[1])*.22)*c.height),x1=Math.round((b[2]-(b[2]-b[0])*.08)*c.width),y1=Math.round((b[3]-(b[3]-b[1])*.08)*c.height);
+  if(x1-x0<8||y1-y0<8)return 0;const d=g.getImageData(x0,y0,x1-x0,y1-y0).data;let k=0,t=0;for(let j=0;j<d.length;j+=16){t++;if(d[j]+d[j+1]+d[j+2]<330)k++}return k/t};
+ units.forEach((b,i)=>{const ls=pick(b),o=cellFromLines(ls,units===gb.cells&&gb.double?.has(i));
+  list.push({...o,cap:null,img:imgs[i],...(o.partial==null&&o.km==null&&!o.text&&ink(b)<.006?{blank:1}:{})})});
  if(!list.length)throw new Error('nessuna casella letta');
  fixNumbering(list);list.forEach(x=>{x.text=fixOcrText(x.text)});fillLook(list);
  let tmsg='';if(tulips){try{tmsg=await tulips(p,list,c)}catch(e){tmsg=' · tulipani: '+(e.message.includes('Failed to fetch')?'rete/CORS':e.message)}}
@@ -1057,11 +1114,14 @@ const noLlm=t=>String(t||'').replace(/\n?↳[^\n]*\(LLM\)/g,'').trim();
 // stile dei disegni del roadbook: scelto a mano oppure rilevato una volta dal modello
 const bookStyle=()=>ed?.style==='bordi'||ed?.style==='linee'?ed.style:(ed?.styleDetected||null);
 async function ensureStyle(p){const st=bookStyle();if(st)return st;if(!S.api||!S.model)return'linee';
- try{const bmp=await createImageBitmap(p.blob),k=Math.min(1,1200/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-  p.status='stile dei disegni…';renderEd();
-  const {text}=await apiChat(STYLE_PROMPT,'Che stile hanno i disegni?',c.toDataURL('image/jpeg',.8),300);
-  const t=String(text||'').replace(/<think>[\s\S]*?<\/think>/gi,'').toLowerCase();const hb=/bordi/.test(t),hl=/linee/.test(t),v=hb&&!hl?'bordi':hl&&!hb?'linee':hb&&hl?(t.indexOf('bordi')<t.indexOf('linee')?'bordi':'linee'):null;
-  if(v&&ed){ed.styleDetected=v;saveEd()}return v||'linee'}catch(e){return'linee'}}
+ // fino a 3 pagine (quella corrente per prima), decisione a maggioranza
+ const pages=[p,...(ed?.pages||[]).filter(q=>q!==p)].slice(0,3);let nb=0,nl=0;
+ for(const q of pages){try{const bmp=await createImageBitmap(q.blob),k=Math.min(1,1200/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+   p.status='stile dei disegni…';renderEd();
+   const {text}=await apiChat(STYLE_PROMPT,'Che stile hanno i disegni?',c.toDataURL('image/jpeg',.8),300);
+   const t=String(text||'').replace(/<think>[\s\S]*?<\/think>/gi,'').toLowerCase();const hb=/bordi/.test(t),hl=/linee/.test(t);
+   const v=hb&&!hl?'bordi':hl&&!hb?'linee':hb&&hl?(t.indexOf('bordi')<t.indexOf('linee')?'bordi':'linee'):null;if(v==='bordi')nb++;else if(v==='linee')nl++}catch(e){}}
+ const v=nb||nl?(nb>=nl?'bordi':'linee'):null;if(v&&ed){ed.styleDetected=v;saveEd()}return v||'linee'}
 // mode 'empty': solo vignette senza testo (le righe "(LLM)" precedenti non contano); 'all': tutte, la manovra va sotto il testo
 // frase dalla risposta a campi del modello
 function tulipText(o){const f=String(o?.freccia||'').toLowerCase().trim(),pt=String(o?.punta||'').toLowerCase().replace(/\s+/g,'-').trim();
@@ -1087,7 +1147,7 @@ async function cellDataUrl(blob){const bmp=await createImageBitmap(blob),L=Math.
 async function tulipsByApi(p,list,canvas,mode='empty'){
  const all=p.allNotes||list,labs=noteLabels(all),labOf=x=>labs[all.indexOf(x)];
  const need=x=>{const t=noLlm(x.text);return !t||t===LOOK||!meaningful(t)};
- const ask=list.filter(x=>labOf(x)!=null&&(mode==='all'||need(x)));
+ const ask=list.filter(x=>labOf(x)!=null&&!x.blank&&(mode==='all'||need(x)));
  if(!ask.length)return' · tulipani: nessuna vignetta da descrivere';
  const st=await ensureStyle(p),cells=ask.filter(x=>x.img),rest=ask.filter(x=>!x.img);
  let k=0,done=0;const put=(x,t)=>{const base=noLlm(x.text),line='↳ '+t.slice(0,200)+' (LLM)';x.text=base&&base!==LOOK&&meaningful(base)?base+'\n'+line:line;k++};
@@ -1096,7 +1156,7 @@ async function tulipsByApi(p,list,canvas,mode='empty'){
   for(let t=0;t<2&&!o;t++){try{const r=await apiChat(cellTulipPrompt(st),'Vignetta '+pad3(labOf(x))+'.',await cellDataUrl(x.img),400);raw=String(r.text||'');o=parseObj(raw)}catch(e){raw='errore: '+e.message;if(t)break;await sleep(800)}}
   done++;p.status='tulipani '+done+'/'+ask.length+'…';renderEd();
   p.raw=(p.raw||'')+'\n--- '+pad3(labOf(x))+': '+raw.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().slice(0,400);
-  const t=o&&tulipText(o);if(t)put(x,t)};
+  const t=o&&tulipText(o);if(t&&!(t==='vedi disegno'&&meaningful(noLlm(x.text))&&noLlm(x.text)!==LOOK))put(x,t)};
  p.status='tulipani 0/'+ask.length+'…';renderEd();p.raw=(p.raw||'')+'\n\n--- LLM tulipani per vignetta (stile: '+st+') ---';
  const q=cells.slice();await Promise.all([0,1,2].map(async()=>{while(q.length)await one(q.shift())}));
  let msg='';if(rest.length){msg=await tulipsPage(p,list,canvas,mode,rest,labOf);const m=msg.match(/LLM (\d+)\//);if(m)k+=+m[1]}
