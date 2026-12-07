@@ -262,7 +262,7 @@ const loaded={};
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
 const APPVER='__APP_VERSION__';
 const plug=n=>{if(!NATIVE)return null;try{if(Capacitor.isPluginAvailable&&!Capacitor.isPluginAvailable(n))return null;return Capacitor.registerPlugin?Capacitor.registerPlugin(n):(Capacitor.Plugins&&Capacitor.Plugins[n])||null}catch(e){return null}};
-const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera'),KA=plug('KeepAlive'),VC=plug('Voice'),AppP=plug('App');
+const BGeo=plug('BackgroundGeolocation'),FS=plug('Filesystem'),SH=plug('Share'),Nano=plug('GeminiNano'),Ocr=plug('TextOcr'),Cam=plug('Camera'),KA=plug('KeepAlive'),VC=plug('Voice'),AppP=plug('App'),UPD=plug('Updater');
 function loadScript(u){return loaded[u]||(loaded[u]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>{delete loaded[u];rej(new Error('Impossibile caricare '+u))};document.head.appendChild(s)}))}
 function loadCss(u){if(loaded[u])return;loaded[u]=1;const l=document.createElement('link');l.rel='stylesheet';l.href=u;document.head.appendChild(l)}
 const blobUrls=new WeakMap();
@@ -521,9 +521,29 @@ async function checkUpdate(manual){if(!NATIVE||!/^\d/.test(APPVER)){if(manual)to
  const tag=String(rel.tag_name||'').replace(/^v/,''),apk=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
  if(!tag||!apk||!newer(tag,APPVER)){if(manual)toast('Hai già l\'ultima versione ('+APPVER+')');return}
  if(!manual&&S.skipVer===tag)return;
- const m=await ask('È disponibile la versione '+tag+' (tu hai la '+APPVER+'). Aggiorna: scarichi l\'APK e Android ti chiede di installarlo; roadbook e impostazioni restano.',null,{input:false,ok:'Aggiorna',alt:'Salta questa versione',no:'Più tardi'});
+ const m=await ask('È disponibile la versione '+tag+' (tu hai la '+APPVER+'). Aggiorna: l\'app scarica l\'APK e apre l\'installazione di Android; roadbook e impostazioni restano.',null,{input:false,ok:'Aggiorna',alt:'Salta questa versione',no:'Più tardi'});
  if(m==='alt'){S.skipVer=tag;DB.put('kv',S,'settings').catch(()=>{});return}
- if(m===true)location.href=apk.browser_download_url}
+ if(m===true)installUpdate(apk,tag)}
+// Scarica l'APK dentro l'app e apre l'installatore di Android (senza browser). Fallback: browser.
+let updBusy=false;
+async function installUpdate(apk,tag){if(!UPD){location.href=apk.browser_download_url;return}
+ if(updBusy){toast('Download già in corso');return}updBusy=true;
+ const mb=b=>(b/1048576).toFixed(1);let h;
+ try{h=await UPD.addListener('progress',e=>{const t=e.total||apk.size||0;toast('Scarico '+tag+'… '+(t?Math.round(e.done*100/t)+'% ('+mb(e.done)+'/'+mb(t)+' MB)':mb(e.done)+' MB'))})}catch(e){}
+ try{toast('Scarico '+tag+'…');await UPD.download({url:apk.browser_download_url})}
+ catch(e){updBusy=false;try{h&&h.remove()}catch(_){}
+  const r=await ask('Download non riuscito ('+(e.message||e)+'). Scaricare con il browser?',null,{input:false,ok:'Browser',no:'Annulla'});if(r===true)location.href=apk.browser_download_url;return}
+ try{h&&h.remove()}catch(_){}
+ updBusy=false;await updInstall(tag)}
+async function updInstall(tag){
+ try{const r=await UPD.install();if(!r||!r.needPermission)return;
+  const m=await ask('Per installare l\'aggiornamento Android chiede di consentire a Roadbook 4x4 di "installare app sconosciute" (solo la prima volta). Apro l\'impostazione: attivala e torna nell\'app.',null,{input:false,ok:'Apri impostazione',no:'Annulla'});
+  if(m!==true)return;
+  if(AppP){let hd;try{hd=await AppP.addListener('resume',async()=>{try{hd&&hd.remove()}catch(_){}
+   const c=await UPD.canInstall().catch(()=>({value:false}));
+   if(c.value)updInstall(tag);else toast('Permesso non concesso: aggiornamento annullato')})}catch(_){}}
+  await UPD.openInstallSettings()}
+ catch(e){toast('Installazione non avviata: '+(e.message||e))}}
 $('#sUpd').onclick=()=>checkUpdate(true);
 
 // ---------- guida vocale ----------
@@ -1032,7 +1052,14 @@ function mergeCrossing(gb,words,vcov){const cells=gb.cells.map(c=>c.slice()),dbl
    if(weak&&(straddle||rows.size>=2||(bNum&&!bDist))){cells[i]=[a[0],Math.min(a[1],b[1]),b[2],Math.max(a[3],b[3])];cells.splice(j,1);
     const nd=new Set();for(const k of dbl){if(k===j)continue;nd.add(k>j?k-1:k)}nd.add(j<i?i-1:i);dbl.clear();nd.forEach(k=>dbl.add(k));changed=true}}}
  return{...gb,cells,double:dbl}}
-function ocrWords(r,W,H){const words=[];(r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H;words.push({text:String(w.text||''),x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)})})});return words}
+function ocrWords(r,W,H){const words=[],add=(text,x0,x1,y0,y1)=>words.push({text,x0,x1,y0,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,h:Math.max(.002,y1-y0)});
+ (r.lines||[]).forEach(l=>{const ws=(l.words&&l.words.length)?l.words:[l];ws.forEach(w=>{const x0=w.x0/W,x1=w.x1/W,y0=w.y0/H,y1=w.y1/H,t=String(w.text||'');
+  // distanza attaccata alla parola prima ("la3.300"): due parole, riquadro diviso in proporzione ai caratteri
+  const m=t.match(/^(.*[A-Za-zÀ-ÿ])(\d{1,3}[.,]\d{3})$/);
+  if(m&&!/^km[.,]?$/i.test(m[1])){const k=x0+(x1-x0)*m[1].length/t.length;add(m[1],x0,k,y0,y1);add(m[2],k,x1,y0,y1)}else add(t,x0,x1,y0,y1)})});return words}
+const isDistW=w=>/^\d{1,3}[.,]\d{3}$/.test(String(w.text).replace(/[|\s]/g,''));
+// distanza di una vignetta: con l'etichetta "km." subito sopra (non una quota o un numero dentro il testo)
+const kmAbove=(w,ws)=>ws.some(k=>/^km[.,]?$/i.test(String(k.text).trim())&&k.cy<w.cy&&w.cy-k.cy<w.h*3.5&&k.x1>w.x0-.01&&k.x0<w.x1+.01);
 async function extractByOcr(p,tulips){
  const g=await detectGrid(p.blob);if(!g)throw new Error('griglia non trovata: usa "Dividi" o un altro motore');
  let gb=gridBoxes(g);const h=g.bands.reduce((t,b)=>t+b.y1-b.y0,0)/g.bands.length,last=g.bands[g.bands.length-1];
@@ -1051,10 +1078,11 @@ async function extractByOcr(p,tulips){
  // vignetta di ogni parola: dentro la casella, con tolleranza in alto per i riquadri del numero che sporgono
  for(const w of words){let best=-1,bd=1;allCells.forEach((b,i)=>{if(w.cx<b[0]-.005||w.cx>b[2]+.005||w.cy<b[1]-.02||w.cy>b[3]+.003)return;const d=w.cy<b[1]?b[1]-w.cy:w.cy>b[3]?w.cy-b[3]:0;if(d<bd){bd=d;best=i}});if(best>=0)cellOf.set(w,best)}
  const regroup=ws=>{const L=[];for(const w of [...ws].sort((a,b)=>a.cy-b.cy)){const r0=L.find(q=>Math.abs(q.cy-w.cy)<Math.max(q.h,w.h)*.6);if(r0){r0.ws.push(w);r0.cy=r0.ws.reduce((t,q)=>t+q.cy,0)/r0.ws.length;r0.h=Math.max(r0.h,w.h)}else L.push({cy:w.cy,h:w.h,ws:[w]})}
-  // pezzi della stessa altezza ma lontani in orizzontale (es. "029" e "inversione più comoda") restano separati
+  // pezzi della stessa altezza ma lontani in orizzontale (es. "029" e "inversione più comoda") restano separati;
+  // una distanza a inizio riga non si unisce alle parole che seguono (138: "0,320" + "impegnativo")
   const out=[];for(const q of L){q.ws.sort((a,b)=>a.cx-b.cx);let seg=[q.ws[0]];
    const flush=()=>{const x0=Math.min(...seg.map(w=>w.x0)),x1=Math.max(...seg.map(w=>w.x1));out.push({text:seg.map(w=>w.text).join(' '),cx:(x0+x1)/2,cy:q.cy})};
-   for(let i=1;i<q.ws.length;i++){if(q.ws[i].x0-q.ws[i-1].x1>q.h*2.5){flush();seg=[]}seg.push(q.ws[i])}flush()}
+   for(let i=1;i<q.ws.length;i++){if(q.ws[i].x0-q.ws[i-1].x1>q.h*2.5||(seg.length===1&&isDistW(seg[0])&&kmAbove(seg[0],ws))){flush();seg=[]}seg.push(q.ws[i])}flush()}
   return out};
  const rel=(l,b)=>({...l,rx:(l.cx-b[0])/(b[2]-b[0]),ry:(l.cy-b[1])/(b[3]-b[1])});
  const pick=b=>{const ids=allCells.map((c,i)=>i).filter(i=>{const c=allCells[i];return c[1]>=b[1]-1e-6&&c[3]<=b[3]+1e-6&&c[0]>=b[0]-1e-6&&c[2]<=b[2]+1e-6});
@@ -1071,6 +1099,17 @@ async function extractByOcr(p,tulips){
  units.forEach((b,i)=>{const ls=pick(b),o=cellFromLines(ls,units===gb.cells&&gb.double?.has(i));
   list.push({...o,cap:null,img:imgs[i],...(o.partial==null&&o.km==null&&!o.text&&ink(b)<.006?{blank:1}:{})})});
  if(!list.length)throw new Error('nessuna casella letta');
+ // rete di sicurezza: una distanza della griglia che non è finita in nessuna nota va alla casella più vicina senza distanza
+ {const top=rowsB[0][1],bot=rowsB[rowsB.length-1][3],has=v=>list.some(x=>[x.partial,x.km].some(q=>q!=null&&Math.abs(q-v)<.0005));
+  for(const w of words){if(!isDistW(w)||!kmAbove(w,words)||w.cy<top-.01||w.cy>bot+.003)continue;const md=String(w.text).replace(/[|\s]/g,'').match(DIST_RE),v=+(md[1]+'.'+md[2]);if(has(v))continue;
+   let bi=-1,bd=.12;units.forEach((b,i)=>{const x=list[i];if(x.partial!=null||x.km!=null)return;const dx=w.cx<b[0]?b[0]-w.cx:w.cx>b[2]?w.cx-b[2]:0,dy=w.cy<b[1]?b[1]-w.cy:w.cy>b[3]?w.cy-b[3]:0,d=Math.hypot(dx,dy);if(d<bd){bd=d;bi=i}});
+   if(bi>=0){const x=list[bi];x.partial=v;delete x.blank;x.text=String(x.text||'').replace(String(w.text).trim(),' ').replace(/\s{2,}/g,' ').trim()}}}
+ // diagnosi in "Risposta": parole di ogni casella con il riquadro (x0-x1,y0-y1 in frazioni della pagina)
+ {const f=v=>v.toFixed(3),bx=w=>f(w.x0)+'-'+f(w.x1)+','+f(w.y0)+'-'+f(w.y1),pc=units===gb.cells?gb.cells:null;
+  const d=units.map((b,i)=>{const ids=pc?[i]:allCells.map((c,k)=>k).filter(k=>{const c=allCells[k];return c[1]>=b[1]-1e-6&&c[3]<=b[3]+1e-6});
+   return '#'+(i+1)+' '+pad3(list[i].n??'?')+' ['+f(b[0])+'-'+f(b[2])+','+f(b[1])+'-'+f(b[3])+']'+(pc&&gb.double?.has(i)?' doppia':'')+'\n'+words.filter(w=>ids.includes(cellOf.get(w))).map(w=>'  '+w.text+' @'+bx(w)).join('\n')}).join('\n');
+  const lost=words.filter(w=>!cellOf.has(w)).map(w=>'  '+w.text+' @'+bx(w)).join('\n');
+  p.raw=(p.raw+'\n\n--- parole per casella ---\n'+d+(lost?'\n--- parole fuori dalle caselle ---\n'+lost:'')).slice(0,60000)}
  fixNumbering(list);list.forEach(x=>{x.text=fixOcrText(x.text)});fillLook(list);
  let tmsg='';if(tulips){try{tmsg=await tulips(p,list,c)}catch(e){tmsg=' · tulipani: '+(e.message.includes('Failed to fetch')?'rete/CORS':e.message)}}
  list.forEach(x=>delete x.llm);
