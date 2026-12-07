@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prepara un roadbook elaborato (file .roadbook) dal PDF o dalle foto delle pagine,
+Prepara un roadbook elaborato (file .rbk, JSON compresso con gzip) dal PDF o dalle foto delle pagine,
 usando un modello vision con API compatibile OpenAI (vLLM, Gemini, Claude...).
 Il file si importa nell'app Roadbook 4x4 con "Roadbook → Importa": l'app ritaglia
 le vignette con il proprio rilevamento della griglia.
@@ -8,14 +8,14 @@ le vignette con il proprio rilevamento della griglia.
 I prompt sono gli stessi dell'app (tools/prompts.json, generato da index.html).
 
 Esempi:
-  python3 tools/roadbook_llm.py roadbook.pdf -o giro.roadbook \
+  python3 tools/roadbook_llm.py roadbook.pdf -o giro.rbk \
       --api https://mio-server/v1 --model Qwen3.8-27B-FP8 --no-think
   RB_TOKEN=eyJ... python3 tools/roadbook_llm.py p1.jpg p2.jpg --api ... --model ... --tulipani
 
 Dipendenze: Pillow (pip install pillow); per i PDF PyMuPDF (pip install pymupdf)
 oppure il comando pdftoppm (pacchetto poppler-utils).
 """
-import argparse, base64, io, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import argparse, base64, gzip, io, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -236,9 +236,10 @@ def crop_cell(img, r, pad=0.03):
 
 # ---------- main ----------
 def main():
-    ap = argparse.ArgumentParser(description="Prepara un file .roadbook con il tuo modello vision (API compatibile OpenAI).")
+    ap = argparse.ArgumentParser(description="Prepara un file .rbk con il tuo modello vision (API compatibile OpenAI).")
     ap.add_argument("inputs", nargs="+", help="PDF e/o immagini delle pagine, nell'ordine")
-    ap.add_argument("-o", "--out", help="file di uscita (default: <nome>.roadbook)")
+    ap.add_argument("-o", "--out", help="file di uscita (default: <nome>.rbk)")
+    ap.add_argument("--json", action="store_true", help="scrive il JSON non compresso (leggibile; l'app lo importa comunque)")
     ap.add_argument("--api", required=True, help="URL base, es. https://server/v1")
     ap.add_argument("--model", required=True)
     ap.add_argument("--token", default=os.environ.get("RB_TOKEN") or os.environ.get("RB_API_TOKEN"), help="token/JWT (o variabile RB_TOKEN)")
@@ -254,7 +255,7 @@ def main():
     prompts = load_prompts()
     api = Api(a)
     name = a.name or os.path.splitext(os.path.basename(a.inputs[0]))[0]
-    out = a.out or re.sub(r"[^\w\-À-ÿ ]+", "", name).strip().replace(" ", "-") + ".roadbook"
+    out = a.out or re.sub(r"[^\w\-À-ÿ ]+", "", name).strip().replace(" ", "-") + ".rbk"
 
     pages = load_pages(a.inputs, a.dpi)
     if not pages:
@@ -318,9 +319,10 @@ def main():
 
     for x in notes:
         x.pop("_img", None)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"format": "roadbook4x4", "version": 1, "app": "roadbook_llm.py", "name": name, "style": style,
-                   "pages": file_pages, "notes": notes}, f, ensure_ascii=False)
+    data = json.dumps({"format": "roadbook4x4", "version": 1, "app": "roadbook_llm.py", "name": name, "style": style,
+                       "pages": file_pages, "notes": notes}, ensure_ascii=False).encode("utf-8")
+    with open(out, "wb") as f:
+        f.write(data if a.json else gzip.compress(data, 9))
     print("scritto %s (%d note, %.1f MB): importalo nell'app con Roadbook → Importa" % (out, len(notes), os.path.getsize(out) / 1e6))
 
 

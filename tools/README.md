@@ -2,7 +2,7 @@
 
 ## roadbook_llm.py — roadbook elaborato con il tuo modello
 
-Prepara un file `.roadbook` dal PDF o dalle foto delle pagine usando un modello vision con API compatibile OpenAI (vLLM, Gemini, Claude…). Il file si importa nell'app con **Roadbook → Importa**: l'app ritaglia le vignette con il proprio rilevamento della griglia e controlla la somma dei parziali.
+Prepara un file `.rbk` dal PDF o dalle foto delle pagine usando un modello vision con API compatibile OpenAI (vLLM, Gemini, Claude…). Il file si importa nell'app con **Roadbook → Importa**: l'app ritaglia le vignette con il proprio rilevamento della griglia e controlla la somma dei parziali.
 
 Usa gli **stessi prompt dell'app** (`prompts.json`, generato da `index.html`), quindi conviene lanciarlo da una copia aggiornata del repository.
 
@@ -16,7 +16,7 @@ pip install pillow pymupdf      # pymupdf serve solo per i PDF (in alternativa: 
 
 ```bash
 # PDF intero, con il ragionamento disattivato (Qwen su vLLM)
-RB_TOKEN=eyJ... python3 tools/roadbook_llm.py roadbook.pdf -o giro.roadbook \
+RB_TOKEN=eyJ... python3 tools/roadbook_llm.py roadbook.pdf -o giro.rbk \
     --api https://mio-server/v1 --model Qwen3.8-27B-FP8 --no-think
 
 # foto delle pagine, con i tulipani descritti vignetta per vignetta
@@ -34,6 +34,7 @@ python3 tools/roadbook_llm.py p1.jpg p2.jpg p3.jpg --name "Masseris - Cepletisch
 | `--tulipani-tutte` | come sopra, per tutte le vignette |
 | `--dpi` | risoluzione dei PDF (default 200) |
 | `--parallel` | richieste contemporanee per i tulipani (default 3) |
+| `--json` | scrive il JSON non compresso (leggibile e modificabile) |
 
 Nel file vengono salvate le pagine e, per ogni casella, i dati letti dal modello con il riquadro sulla pagina. I tulipani si possono anche descrivere dopo, nell'app, con **🧭 Tulipani**.
 
@@ -46,7 +47,9 @@ node tools/gen-prompts.mjs          # rigenera
 node tools/gen-prompts.mjs --check  # controllo (usato dalla build su GitHub)
 ```
 
-## Formato `.roadbook`
+## Formato `.rbk`
+
+Il file è JSON compresso con gzip (l'app importa anche il JSON non compresso e i vecchi `.roadbook`). Contenuto:
 
 ```json
 {"format":"roadbook4x4","version":1,"name":"…","style":"auto|linee|bordi",
