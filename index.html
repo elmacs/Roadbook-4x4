@@ -38,6 +38,8 @@ label{display:block;font-size:14px;color:var(--dim)}
 .vc{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:12px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;font-size:14px;pointer-events:none}.vc:empty{display:none}
 .ic{width:22px;height:22px;fill:currentColor;flex:0 0 auto;vertical-align:middle}
 button:has(.ic){display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.pg .row.x{display:none}#edPages.more .pg .row.x{display:flex}
+#edMore{flex:0 0 52px;font-weight:700;letter-spacing:1px}#edMore[aria-pressed=true]{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
 .pg .row button:has(.ic){flex-direction:column;gap:2px;font-size:11px;line-height:1.1;padding:4px 2px;min-width:0}
 .pbar{position:sticky;top:-12px;z-index:3;display:flex;gap:6px;overflow-x:auto;padding:8px 0;margin:0 0 6px;background:var(--bg)}.pbar:empty{display:none}.pbar button{flex:0 0 auto;min-width:52px;padding:8px 10px}
 /* NAV */
@@ -177,7 +179,7 @@ dialog h3{margin:0 0 10px;font-size:20px}
    <div style="flex:1"><input id="edFile" type="file" accept="image/*,application/pdf" multiple hidden><button type="button" style="width:100%" onclick="this.previousElementSibling.click()" data-ic="folder">Carica immagini/PDF</button></div>
   </div>
   <p class="hint">Fotografa ogni foglio dall'alto, piatto e ben illuminato. "Estrai" usa il modello vision configurato; "JSON" importa la risposta copiata dall'app Gemini; "Dividi" taglia la pagina in una griglia di caselle uguali (righe × colonne) da completare a mano.</p>
-  <div class="row" style="margin-bottom:8px"><button id="edExtAll" data-ic="scan">Estrai tutte</button><button id="edTulAll" data-ic="compass">Tulipani tutte</button></div>
+  <div class="row" style="margin-bottom:8px"><button id="edExtAll" data-ic="scan">Estrai tutte</button><button id="edTulAll" data-ic="compass">Tulipani tutte</button><button id="edMore" class="more" aria-label="Mostra/nascondi altri comandi delle pagine">...</button></div>
   <div class="pgs" id="edPages"></div>
   <h2>Note <span id="edCount" style="color:var(--dim);font-weight:400"></span></h2>
   <div class="row" style="margin-bottom:8px">
@@ -646,7 +648,7 @@ const saveEd=()=>{clearTimeout(edT);edT=setTimeout(async()=>{await DB.put('books
 async function openEditor(id){ed=id?await DB.get('books',id):{id:uid(),name:'Roadbook '+new Date().toLocaleDateString('it-IT'),created:Date.now(),pages:[],notes:[]};if(!id)await DB.put('books',ed);renderEd();show('edit')}
 function renderEd(){
  $('#edName').value=ed.name;$('#edStyle').value=ed.style||'auto';$('#edStyleH').textContent=(ed.style||'auto')==='auto'?(ed.styleDetected?'Rilevato: '+(ed.styleDetected==='bordi'?'bordi delle strade':'linee singole')+'. Se è sbagliato, sceglilo qui.':'Verrà rilevato alla prima richiesta al modello.'):'Scelto a mano: usato in tutte le richieste al modello.';
- $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">'+ic('scan')+'Estrai</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>'+ic('compass')+'Tulipani</button><button data-a="go"'+(ed.notes.some(x=>x.page===p.id)?'':' disabled')+'>'+ic('list')+'Vignette</button></div><div class="row"><button data-a="json" aria-label="JSON">'+ic('json')+'</button>'+(p.raw?'<button data-a="raw" aria-label="Risposta del modello">'+ic('chat')+'</button>':'')+'<button data-a="slice" aria-label="Dividi in caselle">'+ic('grid')+'</button><button data-a="rot" aria-label="Ruota">'+ic('rotate')+'</button><button data-a="up" aria-label="Sposta su">'+ic('up')+'</button><button data-a="delp" class="bad" aria-label="Elimina pagina">'+ic('delete')+'</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
+ $('#edPages').innerHTML=ed.pages.length?ed.pages.map((p,i)=>'<div class="pg" data-i="'+i+'"><img src="'+urlOf(p.blob)+'" alt="Pagina '+(i+1)+'"><div class="st '+(p.status==='errore'||/⚠/.test(p.err||'')?'err':p.status==='estratta'?'ok':'')+'">Pag. '+(i+1)+' · '+esc(p.status||'da estrarre')+(p.err?' – '+esc(p.err):'')+'</div><div class="row"><button data-a="ext">'+ic('scan')+'Estrai</button><button data-a="tul"'+(p.status==='estratta'?'':' disabled')+'>'+ic('compass')+'Tulipani</button><button data-a="go"'+(ed.notes.some(x=>x.page===p.id)?'':' disabled')+'>'+ic('list')+'Vignette</button></div><div class="row x"><button data-a="json" aria-label="JSON">'+ic('json')+'</button>'+(p.raw?'<button data-a="raw" aria-label="Risposta del modello">'+ic('chat')+'</button>':'')+'<button data-a="slice" aria-label="Dividi in caselle">'+ic('grid')+'</button><button data-a="rot" aria-label="Ruota">'+ic('rotate')+'</button><button data-a="up" aria-label="Sposta su">'+ic('up')+'</button><button data-a="delp" class="bad" aria-label="Elimina pagina">'+ic('delete')+'</button></div></div>').join(''):'<p class="hint">Nessuna pagina.</p>';
  renderEdNotes();
 }
 function goPageNotes(pid){const i=ed.notes.findIndex(x=>(x.page||null)===pid);const el=i>=0&&$('#edNotes .ne[data-i="'+i+'"]');if(!el)return;
@@ -1245,6 +1247,10 @@ async function runTulips(pages){
   if(KA)try{await KA.stop({done:document.hidden?msg:''})}catch(e){}
   toast(msg)}}
 $('#edTulAll').onclick=()=>runTulips(ed.pages.slice());
+// "...": mostra/nasconde la seconda fila di comandi delle pagine (JSON, Risposta, Dividi, Ruota, Sposta, Elimina); la scelta resta
+const edMoreSet=on=>{$('#edPages').classList.toggle('more',!!on);$('#edMore').setAttribute('aria-pressed',on?'true':'false')};
+$('#edMore').onclick=()=>{S.edMore=!S.edMore;edMoreSet(S.edMore);DB.put('kv',S,'settings').catch(()=>{})};
+edMoreSet(S.edMore);
 async function extractPage(p){
  const useOcr=!!(Ocr&&(S.engine==='ocr'||S.engine==='ocrapi')),hyb=useOcr&&S.engine==='ocrapi';
  if(hyb&&(!S.api||!S.model)){toast('Configura URL e modello nelle Impostazioni');openSet();return}
@@ -1339,6 +1345,7 @@ $('#mDel').onclick=async()=>{if(!mapTr)return;if(!await ask('Eliminare la tracci
 (async()=>{
  try{await DB.open()}catch(e){toast('Archivio locale non disponibile');return}
  S={...DEF_SET,...(await DB.get('kv','settings').catch(()=>null)||{})};
+ edMoreSet(S.edMore);
  st={...st,...(await DB.get('kv','state').catch(()=>null)||{})};
  applyTheme();voiceUi();
  if(st.bookId)book=await DB.get('books',st.bookId)||null;
